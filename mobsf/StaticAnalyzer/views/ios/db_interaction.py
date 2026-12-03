@@ -217,8 +217,8 @@ def save_or_update(update_type,
             if not db_entry.exists():
                 StaticAnalyzerIOS.objects.create(**values)
         else:
-            StaticAnalyzerIOS.objects.filter(
-                MD5=app_dict['md5_hash']).update(**values)
+            StaticAnalyzerIOS.objects.update_or_create(
+                MD5=app_dict['md5_hash'], defaults=values)
     except Exception as exp:
         msg = 'Failed to Save/Update Database'
         logger.exception(msg)
