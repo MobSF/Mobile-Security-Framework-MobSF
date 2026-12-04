@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import platform
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +14,13 @@ from mobsf.MobSF.utils import (
     is_dex_magic,
 )
 from mobsf.MobSF.views.helpers import FileType
+from mobsf.StaticAnalyzer.models import (
+    StaticAnalyzerAndroid,
+    StaticAnalyzerIOS,
+)
+from mobsf.StaticAnalyzer.views.android import (
+    db_interaction as android_db,
+)
 from mobsf.StaticAnalyzer.views.common.appsec import (
     calculate_security_score,
 )
@@ -23,6 +31,10 @@ from mobsf.StaticAnalyzer.views.common.binary.macho import (
 from mobsf.StaticAnalyzer.views.common.pdf import (
     get_pdf_resource_policy,
     render_html_to_pdf,
+)
+from mobsf.StaticAnalyzer.views.common.pdf import settings as pdf_settings
+from mobsf.StaticAnalyzer.views.ios import (
+    db_interaction as ios_db,
 )
 from mobsf.StaticAnalyzer.views.ios.app_transport_security import (
     check_transport_security,
@@ -749,6 +761,34 @@ class PdfGenerationSecurityTests(SimpleTestCase):
             'others' / 'css' / 'pdf_report.css'
         policy.check_path(css_path)
         policy.check_path(Path(settings.DWD_DIR))
+
+    def test_pdf_resource_policy_uses_configured_limits(self):
+        from unittest import mock
+        with (mock.patch.object(pdf_settings, 'PDF_RENDER_TIMEOUT', 900),
+              mock.patch.object(pdf_settings, 'PDF_MAX_DOCUMENT_SIZE',
+                                32 * 1024 * 1024)):
+            policy = get_pdf_resource_policy()
+        self.assertEqual(policy.max_render_seconds, 900)
+        self.assertEqual(policy.max_document_bytes, 32 * 1024 * 1024)
+        self.assertFalse(policy.allow_remote)
+
+    def test_render_html_to_pdf_rejects_oversized_document(self):
+        from unittest import mock
+        with mock.patch.object(pdf_settings, 'PDF_MAX_DOCUMENT_SIZE', 1024):
+            with self.assertRaisesRegex(
+                    RuntimeError, 'MOBSF_PDF_MAX_DOCUMENT_SIZE_MB'):
+                render_html_to_pdf(
+                    '<html><body>' + 'A' * 2048 + '</body></html>')
+
+    def test_render_html_to_pdf_reports_render_timeout(self):
+        from unittest import mock
+        from xhtml2pdf.config.resources import RenderLimitError
+        with mock.patch(
+                'mobsf.StaticAnalyzer.views.common.pdf.pisa.CreatePDF',
+                side_effect=RenderLimitError('too slow')):
+            with self.assertRaisesRegex(
+                    RuntimeError, 'MOBSF_PDF_RENDER_TIMEOUT'):
+                render_html_to_pdf('<html><body>x</body></html>')
 
 
 class IOSEntitlementsAnalysisTests(SimpleTestCase):
@@ -1482,3 +1522,28 @@ class AndroidIconFallbackTests(SimpleTestCase):
             self.assertIsNone(convert_axml_to_xml(app_dir, icon_rel))
             convert_vector_to_svg(app_dir, icon_rel, False)
             self.assertFalse((drawable / 'ic_launcher.svg').exists())
+
+
+class RescanWithoutStoredReportTests(TestCase):
+    """Rescan must store a report when the first scan never saved one."""
+
+    md5 = 'd41d8cd98f00b204e9800998ecf8427e'
+
+    def test_android_rescan_creates_missing_report(self):
+        app_dic = defaultdict(str, md5=self.md5)
+        android_db.save_or_update(
+            'update', app_dic, *(defaultdict(str) for _ in range(4)),
+            '', '', '')
+        self.assertTrue(
+            StaticAnalyzerAndroid.objects.filter(MD5=self.md5).exists())
+
+    def test_ios_rescan_creates_missing_report(self):
+        app_dict = defaultdict(
+            str,
+            md5_hash=self.md5,
+            infoplist=defaultdict(str),
+            all_files=defaultdict(str))
+        ios_db.save_or_update(
+            'update', app_dict, defaultdict(str), defaultdict(str))
+        self.assertTrue(
+            StaticAnalyzerIOS.objects.filter(MD5=self.md5).exists())
