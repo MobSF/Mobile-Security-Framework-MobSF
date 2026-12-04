@@ -24,7 +24,7 @@ mobsf = "mobsf.__main__:main"
 
 [tool.poetry.dependencies]
 python = "^3.12"
-django = ">=3.1.5"
+django = ">=6.1.4"
 requests = ">=2.25.1"
 bs4 = ">=0.0.1"
 whitenoise = ">=6.8.2"
