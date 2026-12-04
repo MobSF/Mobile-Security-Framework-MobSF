@@ -252,8 +252,8 @@ def save_or_update(update_type,
             if not db_entry.exists():
                 StaticAnalyzerAndroid.objects.create(**values)
         else:
-            StaticAnalyzerAndroid.objects.filter(
-                MD5=app_dic['md5']).update(**values)
+            StaticAnalyzerAndroid.objects.update_or_create(
+                MD5=app_dic['md5'], defaults=values)
     except Exception as exp:
         msg = 'Failed to Save/Update Database'
         logger.exception(msg)
