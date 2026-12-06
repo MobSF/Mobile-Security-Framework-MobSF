@@ -139,7 +139,7 @@ def setup_ssh_keys(c):
                 # added on each run.
                 logger.info('Removing old stale SSH public key')
                 c.delete_authorized_key(pkey['identifier'])
-        # Our key is not asscoiated with the project, let's add it
+        # Our key is not associated with the project, let's add it
         if not pub_key_exists:
             add_keys = True
     if add_keys:
