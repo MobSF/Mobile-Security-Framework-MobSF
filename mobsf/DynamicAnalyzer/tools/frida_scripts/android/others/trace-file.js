@@ -1,5 +1,5 @@
 /**
-It should be launch earlier in order to be aware of a maximun 
+It should be launch earlier in order to be aware of a maximum 
 quantity of file descriptors.
 
 
@@ -19,7 +19,7 @@ Java.perform(function () {
         dump_ascii_If_Path_contains: [".log", ".xml", ".prop"],
         // to filter the file path whose data want to be NOT dumped in hexdump (useful for big chunk and excessive reads) 
         dump_hex_If_Path_NOT_contains: [".png", "/proc/self/task", "/system/lib", "base.apk", "cacert"],
-        // to filter the file path whose data want to be NOT dumped fron libc read/write (useful for big chunk and excessive reads) 
+        // to filter the file path whose data want to be NOT dumped from libc read/write (useful for big chunk and excessive reads) 
         dump_raw_If_Path_NOT_contains: [".png", "/proc/self/task", "/system/lib", "base.apk", "cacert"]
     }
 
