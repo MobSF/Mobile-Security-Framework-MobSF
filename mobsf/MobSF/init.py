@@ -191,7 +191,7 @@ def get_secret_from_file_or_env(env_secret_key):
 
 
 def api_key(home_dir):
-    """Print REST API Key."""
+    """Get REST API Key."""
     # Form Docker Secrets
     if os.environ.get('MOBSF_API_KEY_FILE'):
         logger.info('\nAPI Key read from docker secrets')
