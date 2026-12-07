@@ -10,6 +10,10 @@ Please report all security issues [here](https://github.com/MobSF/Mobile-Securit
 
 | Vulnerability | Affected Versions |
 | ------- | ------------------ |
+| [REST API authentication bypass via SCRIPT_NAME HTTP header in default Gunicorn setup](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-f68m-hf2x-98m8) | `<=4.6.9` |
+| [REST API authentication bypass when MobSF is served under a WSGI URL prefix (SCRIPT_NAME)](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-6mhq-7cc6-h63j) | `<=4.6.9` |
+| [Per-file size limit bypass and unbounded decompression in unzip() via duplicate ZIP entry names](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-v8gx-hcw5-8gf6) | `<=4.6.9` |
+| [apktool decompile path has no archive size cap — zip-bomb bypass of the CVE-2026-68924 fix](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-4xvm-frr6-5g2v) | `<=4.6.9` |
 | [Stored XSS from manifest activity names / deeplink schemes in the Android dynamic analyzer](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-2pfr-pfcp-pv44) | `<=4.6.5` |
 | [Stored XSS from the analyzed iOS app in the iOS API Monitor (marker injection)](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-6p6x-gx77-3gv3) | `<=4.6.5` |
 | [Stored XSS from the analyzed Android app in the Live API Monitor](https://github.com/MobSF/Mobile-Security-Framework-MobSF/security/advisories/GHSA-q882-9g6p-v5f2) | `<=4.6.5` |
