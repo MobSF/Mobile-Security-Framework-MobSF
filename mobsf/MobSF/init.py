@@ -20,7 +20,7 @@ from mobsf.MobSF.tools_download import (
 
 logger = logging.getLogger(__name__)
 
-VERSION = '4.7.0'
+VERSION = '4.7.1'
 BANNER = r"""
   __  __       _    ____  _____       _  _   _____ 
  |  \/  | ___ | |__/ ___||  ___|_   _| || | |___  |
