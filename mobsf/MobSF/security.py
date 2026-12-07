@@ -1086,8 +1086,8 @@ def validate_zip_expansion(archive):
                     'Archive exceeds the total uncompressed size limit')
 
 
-def directory_size(path, limit=None):
-    """Return total bytes of regular files under path, stopping past limit."""
+def directory_exceeds_limits(path, max_file, max_total):
+    """Return True if any file exceeds max_file or total exceeds max_total."""
     total = 0
     for root, _dirs, files in os.walk(path):
         for name in files:
@@ -1096,10 +1096,12 @@ def directory_size(path, limit=None):
             except OSError:
                 continue
             if stat.S_ISREG(info.st_mode):
+                if info.st_size > max_file:
+                    return True
                 total += info.st_size
-                if limit is not None and total > limit:
-                    return total
-    return total
+                if total > max_total:
+                    return True
+    return False
 
 
 def is_attack_pattern(user_input):

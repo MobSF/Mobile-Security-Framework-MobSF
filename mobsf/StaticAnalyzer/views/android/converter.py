@@ -15,7 +15,7 @@ from tempfile import gettempdir
 from django.conf import settings
 
 from mobsf.MobSF.security import (
-    directory_size,
+    directory_exceeds_limits,
     validate_zip_expansion,
 )
 from mobsf.MobSF.tools_download import JADX_VERSION
@@ -215,9 +215,11 @@ def run_apktool(app_path, app_dir, tools_dir):
     except Exception:
         logger.warning('apktool failed to extract AndroidManifest.xml')
     finally:
-        limit = settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE
         if (output_dir is not None and output_dir.is_dir()
-                and directory_size(output_dir, limit) > limit):
+                and directory_exceeds_limits(
+                    output_dir,
+                    settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE,
+                    settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE)):
             logger.warning(
-                'apktool output exceeds the total size limit, removing it')
+                'apktool output exceeds extraction size limits, removing it')
             shutil.rmtree(output_dir, ignore_errors=True)

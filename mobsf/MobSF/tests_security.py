@@ -569,6 +569,17 @@ class ApktoolExpansionLimitTests(SimpleTestCase):
         self._run(self._apk([('AndroidManifest.xml', 10)]), decode)
         self.assertFalse(out.exists())
 
+    def test_oversized_single_apktool_file_removed(self):
+        # Single file > 100 B (per-file limit) while total < 250 B
+        out = self.app_dir / 'apktool_out'
+
+        def decode(*args, **kwargs):
+            out.mkdir(parents=True)
+            (out / 'AndroidManifest.xml').write_bytes(b'\0' * 150)
+
+        self._run(self._apk([('AndroidManifest.xml', 10)]), decode)
+        self.assertFalse(out.exists())
+
     def test_normal_apktool_output_kept(self):
         out = self.app_dir / 'apktool_out'
 
