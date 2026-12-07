@@ -198,6 +198,11 @@ def _mobsfy_result(request):
 def execute_adb(request, api=False):
     """Execute ADB Commands."""
     data = {'status': 'ok', 'message': ''}
+    if 'cmd' not in request.POST:
+        return send_response({
+            'status': 'failed',
+            'message': 'Missing Parameters',
+        }, api)
     cmd = request.POST['cmd']
     if cmd:
         identifier = get_device(request)

@@ -1,4 +1,5 @@
 """Unit tests for mitmproxy webproxy helpers and HTTP traffic viewer."""
+import json
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -6,6 +7,7 @@ from unittest import mock
 from django.test import RequestFactory, SimpleTestCase
 
 from mobsf.DynamicAnalyzer.tools import webproxy
+from mobsf.DynamicAnalyzer.views.android import operations
 from mobsf.DynamicAnalyzer.views.android.dynamic_analyzer import (
     httptools_start,
 )
@@ -82,3 +84,28 @@ class WebProxyTests(SimpleTestCase):
                 self.assertTrue(ok)
                 self.assertIn('http://127.0.0.1:8080', msg)
                 mock_thread.return_value.start.assert_called_once()
+
+
+class ExecuteAdbMissingParameterTests(SimpleTestCase):
+    """A POST without ``cmd`` must not raise MultiValueDictKeyError."""
+
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def _post(self, data):
+        req = self.factory.post('/execute_adb/', data)
+        req.user = mock.MagicMock(is_authenticated=True, is_staff=True)
+        return operations.execute_adb(req)
+
+    def test_missing_cmd_returns_error_payload(self):
+        resp = self._post({'device': 'device-1'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            json.loads(resp.content),
+            {'status': 'failed', 'message': 'Missing Parameters'})
+
+    def test_empty_cmd_is_unchanged(self):
+        resp = self._post({'cmd': ''})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            json.loads(resp.content), {'status': 'ok', 'message': ''})
