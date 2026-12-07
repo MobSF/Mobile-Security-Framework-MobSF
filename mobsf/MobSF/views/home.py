@@ -131,6 +131,12 @@ class Upload(object):
         resp['Access-Control-Allow-Origin'] = '*'
         return resp
 
+    def platform_error(self):
+        """Return the platform restriction message for this file, if any."""
+        if self.file_type.is_ipa() and platform.system() not in LINUX_PLATFORM:
+            return 'Static Analysis of iOS IPA requires Mac or Linux'
+        return None
+
     def upload_html(self):
         request = self.request
         response_data = {
@@ -157,12 +163,11 @@ class Upload(object):
             response_data['description'] = msg
             return self.resp_json(response_data)
 
-        if self.file_type.is_ipa():
-            if platform.system() not in LINUX_PLATFORM:
-                msg = 'Static Analysis of iOS IPA requires Mac or Linux'
-                logger.error(msg)
-                response_data['description'] = msg
-                return self.resp_json(response_data)
+        msg = self.platform_error()
+        if msg:
+            logger.error(msg)
+            response_data['description'] = msg
+            return self.resp_json(response_data)
 
         response_data = self.upload()
         return self.resp_json(response_data)
@@ -178,6 +183,11 @@ class Upload(object):
         self.file_type = FileType(self.file)
         if not self.file_type.is_allow_file():
             api_response['error'] = 'File format not Supported!'
+            return api_response, HTTP_BAD_REQUEST
+        msg = self.platform_error()
+        if msg:
+            logger.error(msg)
+            api_response['error'] = msg
             return api_response, HTTP_BAD_REQUEST
         api_response = self.upload()
         return api_response, 200
