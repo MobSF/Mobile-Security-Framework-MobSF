@@ -34,6 +34,7 @@ from mobsf.DynamicAnalyzer.tools.webproxy import (
 from mobsf.MobSF.security import (
     cmd_injection_check,
     is_safe_path,
+    sanitize_for_logging,
 )
 from mobsf.MobSF.utils import (
     clear_analysis_state,
@@ -200,7 +201,7 @@ def activity_tester(request, api=False):
                 'Launching %sActivity - %s. %s',
                 iden,
                 str(act_no),
-                activity)
+                sanitize_for_logging(str(activity)))
             if test == 'exported':
                 file_iden = 'expact'
             else:

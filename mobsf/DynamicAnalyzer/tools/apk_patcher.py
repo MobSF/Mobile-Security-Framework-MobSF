@@ -32,6 +32,7 @@ from mobsf.MobSF.security import (
     is_path_traversal,
     is_pipe_or_link,
     is_safe_path,
+    validate_zip_expansion,
 )
 from mobsf.MobSF.utils import (
     JVM_HARDENING_OPTIONS,
@@ -320,23 +321,6 @@ class GadgetPatcher:
                 continue
         return 1
 
-    @staticmethod
-    def validate_archive_size(apk_file):
-        """Apply MobSF expansion limits before apktool decoding."""
-        total = 0
-        with zipfile.ZipFile(apk_file) as apk:
-            for member in apk.infolist():
-                if member.is_dir():
-                    continue
-                if (member.file_size
-                        > settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE):
-                    raise ValueError(
-                        'APK entry exceeds the uncompressed size limit')
-                total += member.file_size
-                if total > settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE:
-                    raise ValueError(
-                        'APK exceeds the total uncompressed size limit')
-
     def _validate(self):
         """Validate fixed inputs and required existing tools."""
         upload_root = Path(settings.UPLD_DIR).resolve()
@@ -363,7 +347,7 @@ class GadgetPatcher:
         if self.android_abi not in SUPPORTED_ABIS:
             raise ValueError(
                 f'Unsupported Android architecture: {self.android_abi}')
-        self.validate_archive_size(self.apk_file)
+        validate_zip_expansion(self.apk_file)
         for split_apk in self.split_apks:
             if (split_apk.suffix.lower() != '.apk'
                     or not is_safe_path(
@@ -372,7 +356,7 @@ class GadgetPatcher:
                     or is_pipe_or_link(split_apk)
                     or split_apk == self.apk_file):
                 raise ValueError('Invalid split APK input')
-            self.validate_archive_size(split_apk)
+            validate_zip_expansion(split_apk)
         if self.split_apks:
             base_split, base_package, base_version = self.split_manifest(
                 self.apk_file)

@@ -16,7 +16,9 @@ class ApiMissingParameterTests(SimpleTestCase):
         self.factory = RequestFactory()
 
     def _post(self, view, data):
-        return view(self.factory.post(URL, data))
+        req = self.factory.post(URL, data)
+        req._mobsf_api_authenticated = True
+        return view(req)
 
     def test_download_app_data_missing_bundle_id(self):
         # An unrelated extra field must not hide the missing parameter.

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import unicodedata
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -1067,6 +1068,38 @@ def is_pipe_or_link(path):
             or stat.S_ISSOCK(mode)
             or stat.S_ISCHR(mode)
             or stat.S_ISBLK(mode))
+
+
+def validate_zip_expansion(archive):
+    """Raise ValueError if declared ZIP sizes exceed extraction limits."""
+    total = 0
+    with zipfile.ZipFile(archive) as zipf:
+        for member in zipf.infolist():
+            if member.is_dir():
+                continue
+            if member.file_size > settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE:
+                raise ValueError(
+                    'Archive entry exceeds the uncompressed size limit')
+            total += member.file_size
+            if total > settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE:
+                raise ValueError(
+                    'Archive exceeds the total uncompressed size limit')
+
+
+def directory_size(path, limit=None):
+    """Return total bytes of regular files under path, stopping past limit."""
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                info = os.lstat(os.path.join(root, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+                if limit is not None and total > limit:
+                    return total
+    return total
 
 
 def is_attack_pattern(user_input):

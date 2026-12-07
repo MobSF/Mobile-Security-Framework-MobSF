@@ -43,7 +43,7 @@ class MachOChecksec:
         macho_dict = {}
         macho_dict['name'] = self.macho_name
 
-        if not self.is_macho(self.macho_path):
+        if self.macho is None or not self.is_macho(self.macho_path):
             return {}
 
         has_nx = self.has_nx()

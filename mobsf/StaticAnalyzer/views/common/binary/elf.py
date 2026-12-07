@@ -45,7 +45,7 @@ class ELFChecksec:
     def checksec(self):
         elf_dict = {}
         elf_dict['name'] = self.elf_rel
-        if not self.is_elf(self.elf_path):
+        if self.elf is None or not self.is_elf(self.elf_path):
             return
         is_nx = self.is_nx()
         if is_nx:

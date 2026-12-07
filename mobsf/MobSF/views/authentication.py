@@ -32,8 +32,10 @@ def login_required(func):
     def wrapper(request, *args, **kwargs):
         arguments = sig.bind(request, *args, **kwargs)
         api = arguments.arguments.get('api')
+        api_authenticated = bool(
+            api and getattr(request, '_mobsf_api_authenticated', False))
         # Handle functions that are used by API and Web
-        if settings.DISABLE_AUTHENTICATION or api:
+        if settings.DISABLE_AUTHENTICATION or api_authenticated:
             # Disable authentication for all functions
             return func(request, *args, **kwargs)
         # Force authentication for all
