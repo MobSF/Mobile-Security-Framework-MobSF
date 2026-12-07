@@ -36,6 +36,7 @@ from django.shortcuts import render
 from django.utils import timezone
 
 from mobsf.MobSF.env import flag_from_value
+
 from . import settings
 
 
