@@ -182,11 +182,13 @@ def decompile_hermes_bundle(checksum, bundle_path, scan_root):
         subprocess.run(
             [
                 sys.executable,
+                '-I',
                 '-m',
                 'hermes_dec.decompilation.hbc_decompiler',
                 bundle_path.as_posix(),
                 raw_tmp.as_posix(),
             ],
+            cwd=scan_root,
             timeout=timeout,
             capture_output=True,
             check=False,

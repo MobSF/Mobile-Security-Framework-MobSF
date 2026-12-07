@@ -760,6 +760,8 @@ def dynamic_analyzer(request, checksum, api=False, stream=False):
                    'device_model': device_model,
                    'tls_tests_available': (
                        not physical and selected_mode != 'gadget'),
+                   'extended_adb_commands': getattr(
+                       settings, 'EXTENDED_ADB_COMMANDS', False),
                    'version': settings.MOBSF_VER,
                    'activities': activities,
                    'exported_activities': exported_activities,
@@ -892,6 +894,8 @@ def logcat(request, api=False):
                     )
                 template = 'dynamic_analysis/android/logcat.html'
                 return render(request, template, {
+                    'title': f'Logcat - {pkg}',
+                    'version': settings.MOBSF_VER,
                     'package': pkg,
                     'identifier': identifier,
                 })
@@ -920,17 +924,25 @@ def logcat(request, api=False):
                     request,
                     'Selected Android device is unavailable',
                     api)
-            uid = _get_package_uid(identifier, safe_pkg)
-            filter_arg = f'--uid={uid}' if uid else f'{safe_pkg}:V'
+            scope = request.POST.get('scope', 'app')
+            all_logs = (scope == 'all' and not api)
+            uid = None if all_logs else _get_package_uid(identifier, safe_pkg)
+            adb_args = [
+                get_adb(),
+                '-s',
+                identifier,
+                'logcat',
+                '-v',
+                'threadtime',
+                '-T',
+                '300',
+            ]
+            if not all_logs:
+                filter_arg = f'--uid={uid}' if uid else f'{safe_pkg}:V'
+                adb_args.append(filter_arg)
+            adb_args.append('*:V')
             logcat_proc = subprocess.Popen(
-                [
-                    get_adb(),
-                    '-s',
-                    identifier,
-                    'logcat',
-                    filter_arg,
-                    '*:V',
-                ],
+                adb_args,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -943,7 +955,9 @@ def logcat(request, api=False):
                 try:
                     yield ':ok\n\n'
                     for line in iter(logcat_proc.stdout.readline, ''):
-                        if uid or safe_pkg in line or short_pkg in line:
+                        if (all_logs or uid
+                                or safe_pkg in line
+                                or short_pkg in line):
                             yield f'data:{line.rstrip()}\n\n'
                 finally:
                     if logcat_proc.stdout:
