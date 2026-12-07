@@ -1417,7 +1417,7 @@ class Environment:
     def launch_n_capture(self, package, activity, outfile):
         """Launch and Capture Activity."""
         if (not isinstance(activity, str)
-                or not re.fullmatch(r'\.?[A-Za-z_][\w.$]*', activity)):
+                or not re.fullmatch(r'\.?[A-Za-z_$][\w.$]*', activity)):
             logger.warning(
                 'Skipping invalid activity name: %s',
                 sanitize_for_logging(str(activity)))

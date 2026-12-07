@@ -198,12 +198,12 @@ def unzip(checksum, app_path, ext_path, size_budget=None):
                     continue
                 else:
                     # Skip duplicate entry names
-                    if file_path in seen_files:
+                    if raw_name in seen_files:
                         logger.warning(
                             'Duplicate ZIP entry %s. Skipping.',
-                            sanitize_for_logging(file_path))
+                            sanitize_for_logging(raw_name))
                         continue
-                    seen_files.add(file_path)
+                    seen_files.add(raw_name)
                     # Files should have rw-r--r-- (644)
                     fileinfo.external_attr = (0o100644 << 16) | (
                         fileinfo.external_attr & 0xFFFF)

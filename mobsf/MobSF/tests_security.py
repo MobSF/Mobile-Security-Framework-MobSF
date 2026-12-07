@@ -642,11 +642,14 @@ class LaunchNCaptureValidationTests(SimpleTestCase):
         env = self._make_env()
         env.launch_n_capture('com.example.app', '.MainActivity', '/tmp/1.png')
         env.launch_n_capture('com.example.app', '.Main$Inner', '/tmp/2.png')
-        self.assertEqual(env.adb_command.call_count, 2)
+        env.launch_n_capture('com.example.app', '.$MainActivity', '/tmp/3.png')
+        self.assertEqual(env.adb_command.call_count, 3)
         first_cmd = env.adb_command.call_args_list[0].args[0]
         second_cmd = env.adb_command.call_args_list[1].args[0]
+        third_cmd = env.adb_command.call_args_list[2].args[0]
         self.assertEqual(first_cmd[-1], 'com.example.app/.MainActivity')
         self.assertEqual(second_cmd[-1], "'com.example.app/.Main$Inner'")
+        self.assertEqual(third_cmd[-1], "'com.example.app/.$MainActivity'")
 
 
 class SanitizeSvgTests(SimpleTestCase):
