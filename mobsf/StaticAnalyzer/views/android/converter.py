@@ -14,6 +14,10 @@ from tempfile import gettempdir
 
 from django.conf import settings
 
+from mobsf.MobSF.security import (
+    directory_exceeds_limits,
+    validate_zip_expansion,
+)
 from mobsf.MobSF.tools_download import JADX_VERSION
 from mobsf.MobSF.utils import (
     append_scan_status,
@@ -171,6 +175,7 @@ def apk_2_java(checksum, app_path, app_dir, dwd_tools_dir):
 
 def run_apktool(app_path, app_dir, tools_dir):
     """Get readable AndroidManifest.xml from APK."""
+    output_dir = None
     try:
         if (len(settings.APKTOOL_BINARY) > 0
                 and Path(settings.APKTOOL_BINARY).exists()):
@@ -180,6 +185,11 @@ def run_apktool(app_path, app_dir, tools_dir):
 
         # Prepare output directory and manifest file paths
         output_dir = app_dir / 'apktool_out'
+        try:
+            validate_zip_expansion(app_path)
+        except ValueError as exp:
+            logger.warning('Skipping apktool: %s', exp)
+            return
         # Run apktool to extract AndroidManifest.xml
         args = [*java_command(),
                 '-Djdk.util.zip.disableZip64ExtraFieldValidation=true',
@@ -191,6 +201,7 @@ def run_apktool(app_path, app_dir, tools_dir):
                 gettempdir(),
                 '--force',
                 '--no-src',
+                '--no-assets',
                 str(app_path),
                 '--output',
                 str(output_dir)]
@@ -203,3 +214,12 @@ def run_apktool(app_path, app_dir, tools_dir):
                 timeout=settings.JADX_TIMEOUT)
     except Exception:
         logger.warning('apktool failed to extract AndroidManifest.xml')
+    finally:
+        if (output_dir is not None and output_dir.is_dir()
+                and directory_exceeds_limits(
+                    output_dir,
+                    settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE,
+                    settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE)):
+            logger.warning(
+                'apktool output exceeds extraction size limits, removing it')
+            shutil.rmtree(output_dir, ignore_errors=True)

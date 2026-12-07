@@ -139,6 +139,7 @@ def unzip(checksum, app_path, ext_path, size_budget=None):
             else:
                 total_size = 0
                 stop_fallback_extraction = False
+            seen_files = set()
             for fileinfo in zipptr.infolist():
                 ext_path = original_ext_path
 
@@ -149,11 +150,10 @@ def unzip(checksum, app_path, ext_path, size_budget=None):
                     logger.warning(msg)
                     continue
 
-                file_path = fileinfo.filename.rstrip('/\\')  # Remove trailing slashes
-
-                # Decode the filename
-                if not isinstance(file_path, str):
-                    file_path = file_path.decode('utf-8', errors='replace')
+                raw_name = fileinfo.filename
+                if not isinstance(raw_name, str):
+                    raw_name = raw_name.decode('utf-8', errors='replace')
+                file_path = raw_name.rstrip('/\\')  # Remove trailing slashes
 
                 # Check for reserved file conflict
                 if is_reserved_file_conflict(file_path):
@@ -162,6 +162,7 @@ def unzip(checksum, app_path, ext_path, size_budget=None):
                 # Handle Zip Slip
                 destination = Path(ext_path) / file_path
                 if (is_path_traversal(file_path)
+                        or is_path_traversal(raw_name)
                         or not is_safe_path(
                             ext_path, destination, file_path)):
                     msg = ('Zip slip detected. skipped extracting'
@@ -196,13 +197,20 @@ def unzip(checksum, app_path, ext_path, size_budget=None):
                     # Skip creating directories
                     continue
                 else:
+                    # Skip duplicate entry names
+                    if raw_name in seen_files:
+                        logger.warning(
+                            'Duplicate ZIP entry %s. Skipping.',
+                            sanitize_for_logging(raw_name))
+                        continue
+                    seen_files.add(raw_name)
                     # Files should have rw-r--r-- (644)
                     fileinfo.external_attr = (0o100644 << 16) | (
                         fileinfo.external_attr & 0xFFFF)
 
-                # Extract the file
+                # Extract the validated ZipInfo member
                 try:
-                    zipptr.extract(file_path, ext_path)
+                    zipptr.extract(fileinfo, ext_path)
                 except Exception:
                     logger.warning(
                         'Failed to extract %s', sanitize_for_logging(file_path))

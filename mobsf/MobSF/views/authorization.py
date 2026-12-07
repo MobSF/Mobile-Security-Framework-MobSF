@@ -61,7 +61,9 @@ def permission_required(perm):
             sig = signature(view)
             arguments = sig.bind(request, *args, **kwargs)
             api = arguments.arguments.get('api')
-            if settings.DISABLE_AUTHENTICATION or api:
+            api_authenticated = bool(
+                api and getattr(request, '_mobsf_api_authenticated', False))
+            if settings.DISABLE_AUTHENTICATION or api_authenticated:
                 # Disable authorization for all functions
                 return view(request, *args, **kwargs)
             # Enforce authorization for all web function calls
@@ -77,7 +79,9 @@ def has_permission(request, permission, api):
     try:
         if request.user.is_staff:
             return True
-        if settings.DISABLE_AUTHENTICATION or api:
+        api_authenticated = bool(
+            api and getattr(request, '_mobsf_api_authenticated', False))
+        if settings.DISABLE_AUTHENTICATION or api_authenticated:
             return True
         if request.user.has_perm(permission.value):
             return True

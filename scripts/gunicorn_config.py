@@ -3,6 +3,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Do not accept SCRIPT_NAME or PATH_INFO from HTTP request headers.
+forwarder_headers = ''
+
 
 def on_exit(server):
     """Restore Android network state after a graceful shutdown."""

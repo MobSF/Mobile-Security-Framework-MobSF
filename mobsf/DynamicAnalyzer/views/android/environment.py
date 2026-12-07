@@ -1416,10 +1416,16 @@ class Environment:
 
     def launch_n_capture(self, package, activity, outfile):
         """Launch and Capture Activity."""
+        if (not isinstance(activity, str)
+                or not re.fullmatch(r'\.?[A-Za-z_$][\w.$]*', activity)):
+            logger.warning(
+                'Skipping invalid activity name: %s',
+                sanitize_for_logging(str(activity)))
+            return
         self.adb_command(['am',
                           'start',
                           '-n',
-                          package + '/' + activity], True)
+                          shlex.quote(f'{package}/{activity}')], True)
         sleep = getattr(settings, 'ACTIVITY_TESTER_SLEEP', 3)
         self.wait(sleep)
         self.screen_shot(outfile)
@@ -1462,7 +1468,7 @@ class Environment:
             logger.error('Android launcher activity is invalid')
             return False
         launched = self.adb_command(
-            ['am', 'start', '-n', component],
+            ['am', 'start', '-n', shlex.quote(component)],
             True,
             True,
             timeout=30,

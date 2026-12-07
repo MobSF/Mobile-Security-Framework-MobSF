@@ -6,12 +6,15 @@ import tempfile
 import threading
 import time
 import tracemalloc
+import warnings
+import zipfile
 from pathlib import Path
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from django.urls import Resolver404, resolve
 
+from mobsf.DynamicAnalyzer.views.android.environment import Environment
 from mobsf.MobSF import security
 from mobsf.MobSF.security import (
     clean_filename,
@@ -31,12 +34,14 @@ from mobsf.MobSF.security import (
     sanitize_redirect,
     sanitize_svg,
     subprocess_hook,
+    validate_zip_expansion,
 )
 from mobsf.MobSF.utils import sha256
-from mobsf.StaticAnalyzer.views.android import playstore
+from mobsf.StaticAnalyzer.views.android import converter, playstore
 from mobsf.StaticAnalyzer.views.common.shared_func import (
     _iter_ar_archive,
     ar_os,
+    unzip,
 )
 from mobsf.StaticAnalyzer.views.ios import appstore
 
@@ -495,6 +500,167 @@ class PipeOrLinkTests(SimpleTestCase):
         if os.name == 'nt' or not os.path.exists('/dev/null'):
             self.skipTest('No /dev/null')
         self.assertTrue(is_pipe_or_link('/dev/null'))
+
+
+@override_settings(
+    ZIP_MAX_UNCOMPRESSED_FILE_SIZE=100,
+    ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE=250)
+class ApktoolExpansionLimitTests(SimpleTestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.tools = self.root / 'tools'
+        self.tools.mkdir()
+        (self.tools / 'apktool_3.0.3.jar').write_bytes(b'')
+        self.app_dir = self.root / 'scan'
+        self.app_dir.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _apk(self, entries):
+        apk = self.root / 'app.apk'
+        with zipfile.ZipFile(apk, 'w', zipfile.ZIP_DEFLATED) as zipf:
+            for name, size in entries:
+                zipf.writestr(name, b'\0' * size)
+        return apk
+
+    def _run(self, apk, side_effect=None):
+        with mock.patch.object(converter, 'java_command',
+                               return_value=['java']), \
+                mock.patch.object(converter.settings, 'APKTOOL_BINARY', ''), \
+                mock.patch.object(converter.subprocess, 'run',
+                                  side_effect=side_effect) as run:
+            converter.run_apktool(apk, self.app_dir, self.tools)
+        return run
+
+    def test_validate_zip_expansion_limits(self):
+        validate_zip_expansion(self._apk([('a', 100), ('b', 100)]))
+        with self.assertRaises(ValueError):
+            validate_zip_expansion(self._apk([('a', 101)]))
+        with self.assertRaises(ValueError):
+            validate_zip_expansion(
+                self._apk([('a', 100), ('b', 100), ('c', 100)]))
+
+    def test_duplicate_names_count_toward_total(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            apk = self._apk([('classes.dex', 100)] * 3)
+        with self.assertRaises(ValueError):
+            validate_zip_expansion(apk)
+
+    def test_oversized_apk_skips_apktool(self):
+        run = self._run(self._apk([('assets/big.bin', 101)]))
+        run.assert_not_called()
+
+    def test_apktool_skips_assets(self):
+        run = self._run(self._apk([('AndroidManifest.xml', 10)]))
+        run.assert_called_once()
+        self.assertIn('--no-assets', run.call_args.args[0])
+
+    def test_oversized_apktool_output_removed(self):
+        out = self.app_dir / 'apktool_out'
+
+        def decode(*args, **kwargs):
+            (out / 'res').mkdir(parents=True)
+            (out / 'res' / 'big.bin').write_bytes(b'\0' * 300)
+
+        self._run(self._apk([('AndroidManifest.xml', 10)]), decode)
+        self.assertFalse(out.exists())
+
+    def test_oversized_single_apktool_file_removed(self):
+        # Single file > 100 B (per-file limit) while total < 250 B
+        out = self.app_dir / 'apktool_out'
+
+        def decode(*args, **kwargs):
+            out.mkdir(parents=True)
+            (out / 'AndroidManifest.xml').write_bytes(b'\0' * 150)
+
+        self._run(self._apk([('AndroidManifest.xml', 10)]), decode)
+        self.assertFalse(out.exists())
+
+    def test_normal_apktool_output_kept(self):
+        out = self.app_dir / 'apktool_out'
+
+        def decode(*args, **kwargs):
+            out.mkdir()
+            (out / 'AndroidManifest.xml').write_bytes(b'<manifest/>')
+
+        self._run(self._apk([('AndroidManifest.xml', 10)]), decode)
+        self.assertTrue((out / 'AndroidManifest.xml').is_file())
+
+
+@override_settings(
+    ZIP_MAX_UNCOMPRESSED_FILE_SIZE=100,
+    ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE=500)
+class UnzipDuplicateEntryTests(SimpleTestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_duplicate_names_do_not_extract_oversized_entry(self):
+        # GHSA-v8gx-hcw5-8gf6: small entries + oversized last entry
+        # sharing the same name must not extract the oversized member.
+        archive = self.root / 'dup.zip'
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                zipf.writestr('classes.dex', b'A')
+                zipf.writestr('classes.dex', b'B')
+                zipf.writestr('classes.dex', b'\0' * 300)
+        out = self.root / 'out'
+        out.mkdir()
+        with mock.patch(
+            'mobsf.StaticAnalyzer.views.common.shared_func.append_scan_status',
+        ):
+            unzip('a' * 32, str(archive), str(out))
+        extracted = out / 'classes.dex'
+        self.assertTrue(extracted.is_file())
+        self.assertEqual(extracted.read_bytes(), b'A')
+
+
+class LaunchNCaptureValidationTests(SimpleTestCase):
+
+    def _make_env(self):
+        env = Environment.__new__(Environment)
+        env.adb_command = mock.MagicMock()
+        env.wait = mock.MagicMock()
+        env.screen_shot = mock.MagicMock()
+        return env
+
+    def test_rejects_shell_injection_activity_names(self):
+        env = self._make_env()
+        for bad in (
+            '.X;id>/data/local/tmp/pwn;#',
+            '.Main && id',
+            '.Main|cat /etc/passwd',
+            '$(id)',
+            '`id`',
+            '.Main\nid',
+            '',
+            None,
+        ):
+            with self.subTest(activity=bad):
+                env.launch_n_capture('com.example.app', bad, '/tmp/out.png')
+        env.adb_command.assert_not_called()
+
+    def test_allows_and_quotes_valid_activity_names(self):
+        env = self._make_env()
+        env.launch_n_capture('com.example.app', '.MainActivity', '/tmp/1.png')
+        env.launch_n_capture('com.example.app', '.Main$Inner', '/tmp/2.png')
+        env.launch_n_capture('com.example.app', '.$MainActivity', '/tmp/3.png')
+        self.assertEqual(env.adb_command.call_count, 3)
+        first_cmd = env.adb_command.call_args_list[0].args[0]
+        second_cmd = env.adb_command.call_args_list[1].args[0]
+        third_cmd = env.adb_command.call_args_list[2].args[0]
+        self.assertEqual(first_cmd[-1], 'com.example.app/.MainActivity')
+        self.assertEqual(second_cmd[-1], "'com.example.app/.Main$Inner'")
+        self.assertEqual(third_cmd[-1], "'com.example.app/.$MainActivity'")
 
 
 class SanitizeSvgTests(SimpleTestCase):

@@ -20,13 +20,13 @@ from mobsf.MobSF.tools_download import (
 
 logger = logging.getLogger(__name__)
 
-VERSION = '4.6.9'
+VERSION = '4.7.0'
 BANNER = r"""
-  __  __       _    ____  _____       _  _    __   
- |  \/  | ___ | |__/ ___||  ___|_   _| || |  / /_  
- | |\/| |/ _ \| '_ \___ \| |_  \ \ / / || |_| '_ \ 
- | |  | | (_) | |_) |__) |  _|  \ V /|__   _| (_) |
- |_|  |_|\___/|_.__/____/|_|     \_/    |_|(_)___/ 
+  __  __       _    ____  _____       _  _   _____ 
+ |  \/  | ___ | |__/ ___||  ___|_   _| || | |___  |
+ | |\/| |/ _ \| '_ \___ \| |_  \ \ / / || |_   / / 
+ | |  | | (_) | |_) |__) |  _|  \ V /|__   _| / /  
+ |_|  |_|\___/|_.__/____/|_|     \_/    |_|(_)_/   
 """  # noqa: W291
 # ASCII Font: Standard
 
@@ -191,7 +191,7 @@ def get_secret_from_file_or_env(env_secret_key):
 
 
 def api_key(home_dir):
-    """Print REST API Key."""
+    """Get REST API Key."""
     # Form Docker Secrets
     if os.environ.get('MOBSF_API_KEY_FILE'):
         logger.info('\nAPI Key read from docker secrets')

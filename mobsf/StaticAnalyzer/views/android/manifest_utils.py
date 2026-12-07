@@ -58,6 +58,7 @@ def get_manifest_file(app_dic):
                 logger.warning(
                     'apktool failed to extract AndroidManifest.xml,'
                     ' fallback to androguard')
+                manifest.parent.mkdir(parents=True, exist_ok=True)
                 manifest.write_bytes(androguard_xml)
             elif not androguard_xml:
                 msg = ('Failed to extract AndroidManifest.xml'
