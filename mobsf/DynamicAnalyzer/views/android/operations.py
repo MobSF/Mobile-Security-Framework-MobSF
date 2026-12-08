@@ -4,20 +4,30 @@ import json
 import hashlib
 import logging
 import os
+import posixpath
 import random
 import shlex
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
 from django.conf import settings
+from django.http import HttpResponse
 from django.views.decorators.http import require_http_methods
 
+from mobsf.DynamicAnalyzer.forms import UploadFileForm
 from mobsf.DynamicAnalyzer.views.common.shared import (
     invalid_params,
     send_response,
 )
-from mobsf.MobSF.security import is_attack_pattern
+from mobsf.MobSF.security import (
+    cmd_injection_check,
+    is_attack_pattern,
+    is_path_traversal,
+    is_pipe_or_link,
+    sanitize_filename,
+)
 from mobsf.DynamicAnalyzer.views.android.environment import (
     Environment,
 )
@@ -28,7 +38,6 @@ from mobsf.DynamicAnalyzer.views.android.frida_core import (
 from mobsf.DynamicAnalyzer.views.android.progress import (
     progress_response,
 )
-from mobsf.MobSF.security import cmd_injection_check
 from mobsf.MobSF.utils import (
     clear_analysis_state,
     docker_translate_localhost,
@@ -205,6 +214,34 @@ def execute_adb(request, api=False):
         }, api)
     cmd = request.POST['cmd']
     if cmd:
+        stripped = cmd.strip()
+        if not stripped:
+            return send_response(data, api)
+        parts = stripped.split(None, 1)
+        subcmd = parts[0]
+        if subcmd == 'shell':
+            if len(parts) < 2 or not parts[1].strip():
+                return send_response({
+                    'status': 'failed',
+                    'message': 'Incomplete command. Expecting "shell <cmd>"',
+                }, api)
+            cmd_args = ['shell', parts[1].strip()]
+        else:
+            if not getattr(settings, 'EXTENDED_ADB_COMMANDS', False):
+                return send_response({
+                    'status': 'failed',
+                    'message': (
+                        'Disallowed ADB command. Only "shell <cmd>" is '
+                        'permitted unless EXTENDED_ADB_COMMANDS is enabled.'
+                    ),
+                }, api)
+            try:
+                cmd_args = shlex.split(stripped, posix=(os.name != 'nt'))
+            except ValueError:
+                return send_response({
+                    'status': 'failed',
+                    'message': 'Invalid ADB command syntax',
+                }, api)
         identifier = get_device(request)
         if not identifier:
             return send_response({
@@ -216,12 +253,21 @@ def execute_adb(request, api=False):
                 identifier]
         stdout = b''
         stderr = b''
+        proc = None
         try:
             proc = subprocess.Popen(
-                args + cmd.split(' '),  # lgtm [py/command-line-injection]
+                args + cmd_args,  # lgtm [py/command-line-injection]
                 stdout=subprocess.PIPE,  # Expected, cmd execute inside VM/AVD
                 stderr=subprocess.PIPE)
-            stdout, stderr = proc.communicate()
+            stdout, stderr = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                proc.kill()
+                proc.communicate()
+            return send_response({
+                'status': 'failed',
+                'message': 'ADB command timed out',
+            }, api)
         except Exception:
             logger.exception('Executing ADB Commands')
         if stdout or stderr:
@@ -494,4 +540,162 @@ def global_proxy(request, api=False):
     except Exception as exp:
         logger.exception('MobSF Global Proxy')
         data = {'status': 'failed', 'message': str(exp)}
+    return send_response(data, api)
+
+
+MAX_DEVICE_TRANSFER_BYTES = 100 * 1024 * 1024
+
+
+def _validate_android_remote_path(raw_path, allow_root=False):
+    """Validate an absolute POSIX path on the Android device."""
+    if not isinstance(raw_path, str):
+        return None
+    cleaned = raw_path.strip()
+    if not cleaned or any(ord(ch) < 32 for ch in cleaned):
+        return None
+    if not posixpath.isabs(cleaned):
+        return None
+    if '..' in cleaned.split('/') or is_path_traversal(cleaned.lstrip('/')):
+        return None
+    normalized = posixpath.normpath(cleaned)
+    if not allow_root and normalized == '/':
+        return None
+    return normalized
+
+
+# AJAX
+
+
+@login_required
+@permission_required(Permissions.SCAN)
+@require_http_methods(['POST'])
+def upload_file(request, api=False):
+    """Upload a user-selected file to an Android device location."""
+    data = {'status': 'failed', 'message': 'Failed to upload file'}
+    try:
+        identifier = get_device(request)
+        if not identifier:
+            data['message'] = 'No Android device selected'
+            return send_response(data, api)
+        form = UploadFileForm(request.POST, request.FILES)
+        if not form.is_valid():
+            data['message'] = 'Missing or invalid file'
+            return send_response(data, api)
+        fobject = request.FILES['file']
+        if fobject.size and fobject.size > MAX_DEVICE_TRANSFER_BYTES:
+            data['message'] = 'File exceeds maximum upload size (100 MB)'
+            return send_response(data, api)
+        dest_dir = _validate_android_remote_path(
+            request.POST.get('dest_dir', '') or '/data/local/tmp',
+            allow_root=True,
+        )
+        if not dest_dir:
+            data['message'] = (
+                'Invalid destination path. Provide an absolute device path.'
+            )
+            return send_response(data, api)
+        raw_name = Path(fobject.name).name
+        safe_name = sanitize_filename(raw_name)
+        if (not safe_name
+                or safe_name in ('.', '..')
+                or is_path_traversal(safe_name)):
+            data['message'] = 'Invalid file name'
+            return send_response(data, api)
+        remote_path = posixpath.join(dest_dir, safe_name)
+        with tempfile.TemporaryDirectory(
+                prefix='mobsf_adb_upload_') as tmp_dir:
+            local_path = Path(tmp_dir) / 'payload'
+            written = 0
+            with open(local_path, 'wb') as out_fp:
+                for chunk in fobject.chunks():
+                    written += len(chunk)
+                    if written > MAX_DEVICE_TRANSFER_BYTES:
+                        data['message'] = (
+                            'File exceeds maximum upload size (100 MB)'
+                        )
+                        return send_response(data, api)
+                    out_fp.write(chunk)
+            proc = subprocess.run(
+                [get_adb(), '-s', identifier, 'push',
+                 local_path.as_posix(), remote_path],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+        if proc.returncode == 0:
+            data = {'status': 'ok', 'remote_path': remote_path}
+        else:
+            err = (proc.stderr or proc.stdout).decode('utf8', 'ignore').strip()
+            data['message'] = err or 'Failed to upload file to device'
+    except subprocess.TimeoutExpired:
+        data['message'] = 'File upload timed out'
+    except Exception:
+        logger.exception('Uploading file to Android device')
+    return send_response(data, api)
+
+
+# AJAX
+
+
+@login_required
+@permission_required(Permissions.SCAN)
+@require_http_methods(['POST'])
+def download_file(request, api=False):
+    """Download a file from the Android device to the browser."""
+    data = {'status': 'failed', 'message': 'Failed to download file'}
+    try:
+        identifier = get_device(request)
+        if not identifier:
+            data['message'] = 'No Android device selected'
+            return send_response(data, api)
+        remote_path = _validate_android_remote_path(
+            request.POST.get('file', ''),
+            allow_root=False,
+        )
+        if not remote_path:
+            data['message'] = (
+                'Invalid device file path. Provide an absolute file path.'
+            )
+            return send_response(data, api)
+        safe_name = sanitize_filename(Path(remote_path).name)
+        if not safe_name or safe_name in ('.', '..'):
+            data['message'] = 'Invalid device file name'
+            return send_response(data, api)
+        with tempfile.TemporaryDirectory(
+                prefix='mobsf_adb_download_') as tmp_dir:
+            local_path = Path(tmp_dir) / 'download'
+            proc = subprocess.run(
+                [get_adb(), '-s', identifier, 'pull',
+                 remote_path, local_path.as_posix()],
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+            if proc.returncode != 0:
+                err = (
+                    (proc.stderr or proc.stdout)
+                    .decode('utf8', 'ignore')
+                    .strip()
+                )
+                data['message'] = err or 'File not found on device'
+                return send_response(data, api)
+            if not local_path.is_file() or is_pipe_or_link(local_path):
+                data['message'] = 'Only regular files can be downloaded'
+                return send_response(data, api)
+            if local_path.stat().st_size > MAX_DEVICE_TRANSFER_BYTES:
+                data['message'] = (
+                    'File exceeds maximum download size (100 MB)'
+                )
+                return send_response(data, api)
+            content = local_path.read_bytes()
+        response = HttpResponse(
+            content, content_type='application/octet-stream')
+        response['Content-Disposition'] = (
+            f'attachment; filename="{safe_name}"')
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+    except subprocess.TimeoutExpired:
+        data['message'] = 'File download timed out'
+    except Exception:
+        logger.exception('Downloading file from Android device')
     return send_response(data, api)
