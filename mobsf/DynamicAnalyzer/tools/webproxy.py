@@ -40,6 +40,16 @@ def flows_dir():
     return directory
 
 
+def _mitm_subprocess_env():
+    """Return an isolated environment for mitmdump subprocesses."""
+    env = os.environ.copy()
+    env.pop('PYTHONPATH', None)
+    env.pop('PYTHONSTARTUP', None)
+    env['PYTHONNOUSERSITE'] = '1'
+    env['PYTHONSAFEPATH'] = '1'
+    return env
+
+
 def _valid_project(project):
     """Validate a package / bundle ID used as a flow file stem."""
     return (
@@ -244,6 +254,8 @@ def replay_flows(project, proxy_url):
         with open(os.devnull, 'w', encoding='utf-8') as fnull:
             subprocess.run(
                 args,
+                cwd=flows_dir(),
+                env=_mitm_subprocess_env(),
                 stdin=subprocess.DEVNULL,
                 stdout=fnull,
                 stderr=subprocess.STDOUT,
@@ -343,6 +355,8 @@ def start_proxy(port, project):
         with open(os.devnull, 'w', encoding='utf-8') as fnull:
             _PROXY_PROCESS = subprocess.Popen(
                 argz,
+                cwd=flow_dir,
+                env=_mitm_subprocess_env(),
                 stdin=subprocess.DEVNULL,
                 stdout=fnull,
                 stderr=subprocess.STDOUT,
@@ -365,6 +379,8 @@ def create_ca():
 
     argz = ['mitmdump', '-n']
     proc = subprocess.Popen(argz,
+                            cwd=flows_dir(),
+                            env=_mitm_subprocess_env(),
                             stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL,

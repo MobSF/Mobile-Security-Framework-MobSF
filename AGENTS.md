@@ -272,6 +272,11 @@ validation and validate per-member before calling `zip_ref.extract(member, dest)
   a cumulative archive budget, not just on ZIP/TAR.
 - **Never call `os.chdir()` in server or worker code:** `os.chdir()` mutates
   process-wide state across threads; always pass `cwd=` to `subprocess.run` / `Popen`.
+- **Isolate Python subprocesses with `-I` and explicit `cwd=`:** whenever spawning
+  `sys.executable` (especially `sys.executable -m <module>`), pass `-I` (isolated
+  mode — ignores `PYTHON*` env vars, user site-packages `~/.local`, and CWD on
+  `sys.path`) and an explicit safe `cwd=` (such as `scan_root`) so a planted `.pth`
+  file or module in the process CWD cannot be hijacked for code execution.
 
 ---
 

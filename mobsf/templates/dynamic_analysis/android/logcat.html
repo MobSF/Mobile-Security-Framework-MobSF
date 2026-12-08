@@ -1,85 +1,387 @@
-<div id="messages" style="padding-bottom: 48px;"></div>
-<button id="tgl" onclick="toggle()" style="position: fixed; bottom: 12px; left: 12px; z-index: 1000;">Stop Streaming</button>
+{% extends "base/base_layout.html" %}
+{% load static %}
+{% block sidebar_option %}
+    sidebar-collapse
+{% endblock %}
+{% block extra_css %}
+<style>
+  .logcat-card {
+    height: calc(100vh / 0.8 - 175px);
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+  }
+  .logcat-card .card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.75rem 1rem 1rem;
+  }
+  #lc-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  #lc-bar .lc-filter-input {
+    flex: 1 1 200px;
+    min-width: 160px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  #lc-count {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  #lc-out {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    background: #1e1e1e;
+    color: #e5e7eb;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #lc-out .meta { color: #8b949e; }
+  #lc-out .tag { color: #79c0ff; }
+  #lc-out .lv-V { color: #9ca3af; }
+  #lc-out .lv-D { color: #a5b4fc; }
+  #lc-out .lv-I { color: #86efac; }
+  #lc-out .lv-W { color: #fbbf24; }
+  #lc-out .lv-E,
+  #lc-out .lv-F { color: #f87171; }
+  #lc-out .lv-meta { color: #38bdf8; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="content-wrapper">
+  <div class="content-header">
+  </div>
+  <div class="container-fluid">
+    <div class="row">
+      <div class="col-lg-12">
+        <div class="card card-primary card-outline logcat-card">
+          <div class="card-header">
+            <h3 class="card-title mb-0">
+              <i class="fa fa-water mr-1"></i>
+              <strong>Logcat Stream</strong> &mdash;
+              <span class="text-monospace">{{ package }}</span>
+            </h3>
+            <div class="card-tools">
+              <span class="badge badge-secondary text-monospace">{{ identifier }}</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="lc-bar">
+              <div class="custom-control custom-checkbox mr-1" title="Filter logcat to this app's UID or show all device logs">
+                <input type="checkbox" class="custom-control-input" id="lc-app-only" checked>
+                <label class="custom-control-label font-weight-normal" for="lc-app-only">App only</label>
+              </div>
+              <select id="lc-level" class="form-control form-control-sm w-auto" aria-label="Minimum log level">
+                <option value="V">Verbose</option>
+                <option value="D">Debug</option>
+                <option value="I">Info</option>
+                <option value="W">Warn</option>
+                <option value="E">Error</option>
+              </select>
+              <input id="lc-filter" type="text" class="form-control form-control-sm lc-filter-input" placeholder="Search tag, message, PID..." autocomplete="off" spellcheck="false" />
+              <button id="lc-pause" type="button" class="btn btn-sm btn-outline-secondary"><i class="fas fa-pause mr-1"></i>Pause</button>
+              <button id="lc-clear" type="button" class="btn btn-sm btn-outline-secondary"><i class="fas fa-trash-alt mr-1"></i>Clear</button>
+              <button id="lc-save" type="button" class="btn btn-sm btn-primary"><i class="fas fa-download mr-1"></i>Save</button>
+              <span id="lc-count" class="text-muted small">0 lines</span>
+            </div>
+            <div id="lc-out"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
 <script type="text/javascript">
-var i = 0;
-var stream = true;
-var div = document.getElementById("messages");
-var controller = new AbortController();
+(function() {
+  var MAX_LINES = 10000;
+  var LEVELS = "VDIWEF";
+  var THREADTIME = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+(.*?)\s*: ?(.*)$/;
+  var PKG = "{{ package|escapejs }}";
+  var IDENTIFIER = "{{ identifier|escapejs }}";
+  var CSRF = "{{ csrf_token }}";
 
-function renderMessage(data) {
-    if (stream) {
-        i = i + 1;
-        // Display only last 500 lines
-        if (i >= 500){
-            div.replaceChildren();
-            i = 0;
-        }
-        var line = document.createElement('div');
-        line.textContent = data;
-        div.appendChild(line);
-        window.scrollTo(0,document.body.scrollHeight);
+  var ui = {
+    appOnly: document.getElementById("lc-app-only"),
+    level: document.getElementById("lc-level"),
+    filter: document.getElementById("lc-filter"),
+    pause: document.getElementById("lc-pause"),
+    clear: document.getElementById("lc-clear"),
+    save: document.getElementById("lc-save"),
+    count: document.getElementById("lc-count"),
+    out: document.getElementById("lc-out")
+  };
+
+  var lines = [];
+  var pending = [];
+  var paused = false;
+  var rafQueued = false;
+  var controller = null;
+  var generation = 0;
+
+  function parse(raw) {
+    var m = THREADTIME.exec(raw);
+    if (!m) {
+      return { time: "", pid: "", tid: "", level: "", tag: "", msg: raw, raw: raw };
     }
-}
+    return { time: m[1], pid: m[2], tid: m[3], level: m[4], tag: m[5], msg: m[6], raw: raw };
+  }
 
-async function startStream() {
-    const body = new URLSearchParams();
-    body.append('app_package', '{{ package|escapejs }}');
-    body.append('identifier', '{{ identifier|escapejs }}');
+  function matches(l) {
+    var min = LEVELS.indexOf(ui.level.value);
+    if (l.level && LEVELS.indexOf(l.level) < min) {
+      return false;
+    }
+    var f = ui.filter.value.trim().toLowerCase();
+    return !f || l.raw.toLowerCase().indexOf(f) !== -1;
+  }
+
+  function lineEl(l) {
+    var div = document.createElement("div");
+    div.className = l.level ? ("lv-" + l.level) : "lv-meta";
+    if (l.level) {
+      var meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = l.time.slice(6) + " " + l.pid.padStart(5) + " " + l.tid.padStart(5) + " " + l.level + " ";
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = l.tag;
+      div.appendChild(meta);
+      div.appendChild(tag);
+      div.appendChild(document.createTextNode(": " + l.msg));
+    } else {
+      div.textContent = l.msg;
+    }
+    return div;
+  }
+
+  function atBottom() {
+    return ui.out.scrollHeight - ui.out.scrollTop - ui.out.clientHeight < 24;
+  }
+
+  function updateCount() {
+    var shown = ui.out.childElementCount;
+    var text = shown === lines.length
+      ? (lines.length + " lines")
+      : (shown + " / " + lines.length + " lines");
+    if (paused && pending.length > 0) {
+      text += " (+" + pending.length + " paused)";
+    }
+    ui.count.textContent = text;
+  }
+
+  function setPauseButton(isPaused) {
+    ui.pause.replaceChildren();
+    var icon = document.createElement("i");
+    icon.className = isPaused ? "fas fa-play mr-1" : "fas fa-pause mr-1";
+    ui.pause.appendChild(icon);
+    ui.pause.appendChild(document.createTextNode(isPaused ? "Resume" : "Pause"));
+  }
+
+  function flush() {
+    rafQueued = false;
+    if (paused || pending.length === 0) {
+      updateCount();
+      return;
+    }
+    var stick = atBottom();
+    var batch = pending;
+    pending = [];
+    for (var i = 0; i < batch.length; i++) {
+      lines.push(batch[i]);
+    }
+    var frag = document.createDocumentFragment();
+    for (var j = 0; j < batch.length; j++) {
+      if (matches(batch[j])) {
+        frag.appendChild(lineEl(batch[j]));
+      }
+    }
+    ui.out.appendChild(frag);
+    if (lines.length > MAX_LINES) {
+      lines = lines.slice(-MAX_LINES);
+      if (ui.level.value !== "V" || ui.filter.value.trim() !== "") {
+        rerender(stick);
+        return;
+      }
+    }
+    while (ui.out.childElementCount > MAX_LINES) {
+      ui.out.removeChild(ui.out.firstElementChild);
+    }
+    if (stick) {
+      ui.out.scrollTop = ui.out.scrollHeight;
+    }
+    updateCount();
+  }
+
+  function push(l) {
+    pending.push(l);
+    if (pending.length > MAX_LINES) {
+      pending = pending.slice(-MAX_LINES);
+    }
+    if (!rafQueued) {
+      rafQueued = true;
+      window.requestAnimationFrame(flush);
+    }
+  }
+
+  function note(msg) {
+    push({ time: "", pid: "", tid: "", level: "", tag: "", msg: "--- " + msg + " ---", raw: msg });
+  }
+
+  function rerender(scrollToBottom) {
+    var prevTop = ui.out.scrollTop;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < lines.length; i++) {
+      if (matches(lines[i])) {
+        frag.appendChild(lineEl(lines[i]));
+      }
+    }
+    ui.out.replaceChildren(frag);
+    ui.out.scrollTop = scrollToBottom === false ? prevTop : ui.out.scrollHeight;
+    updateCount();
+  }
+
+  async function startStream() {
+    if (controller) {
+      controller.abort();
+    }
+    generation += 1;
+    var gen = generation;
+    controller = new AbortController();
+
+    var scope = ui.appOnly.checked ? "app" : "all";
+    note(scope === "app" ? ("Streaming app logs for " + PKG) : "Streaming all device logs");
+
+    var body = new URLSearchParams();
+    body.append("app_package", PKG);
+    body.append("identifier", IDENTIFIER);
+    body.append("scope", scope);
+
     try {
-        const response = await fetch('/logcat/', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'X-CSRFToken': '{{ csrf_token }}'
-            },
-            body: body,
-            signal: controller.signal
-        });
-        if (!response.ok || !response.body) {
-            div.textContent = 'Unable to start logcat stream.';
-            return;
+      var response = await fetch("/logcat/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "X-CSRFToken": CSRF
+        },
+        body: body,
+        signal: controller.signal
+      });
+      if (!response.ok || !response.body) {
+        if (gen === generation) {
+          note("Unable to start logcat stream.");
         }
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (true) {
-            const result = await reader.read();
-            if (result.done)
-                break;
-            buffer += decoder.decode(result.value, {stream: true});
-            const messages = buffer.split('\n\n');
-            buffer = messages.pop();
-            messages.forEach(function(message) {
-                if (message.startsWith('data:'))
-                    renderMessage(message.substring(5));
-            });
-            await new Promise(function(resolve) {
-                setTimeout(resolve, 0);
-            });
+        return;
+      }
+      var reader = response.body.getReader();
+      var decoder = new TextDecoder();
+      var buffer = "";
+      while (true) {
+        var result = await reader.read();
+        if (result.done || gen !== generation) {
+          break;
         }
-        buffer += decoder.decode();
-        if (buffer.startsWith('data:'))
-            renderMessage(buffer.substring(5));
+        buffer += decoder.decode(result.value, { stream: true });
+        var messages = buffer.split("\n\n");
+        buffer = messages.pop();
+        for (var i = 0; i < messages.length; i++) {
+          var message = messages[i];
+          if (message.indexOf("data:") === 0) {
+            var raw = message.substring(5).replace(/\r$/, "");
+            if (raw && raw.indexOf("--------- beginning of") !== 0) {
+              push(parse(raw));
+            }
+          }
+        }
+      }
+      buffer += decoder.decode();
+      if (gen === generation && buffer.indexOf("data:") === 0) {
+        var tail = buffer.substring(5).replace(/\r$/, "");
+        if (tail && tail.indexOf("--------- beginning of") !== 0) {
+          push(parse(tail));
+        }
+      }
+      if (gen === generation) {
+        note("Logcat stream ended");
+      }
     } catch (error) {
-        if (error.name !== 'AbortError')
-            div.textContent = 'Logcat stream ended unexpectedly.';
+      if (error.name !== "AbortError" && gen === generation) {
+        note("Logcat stream ended unexpectedly.");
+      }
     }
-}
+  }
 
-window.addEventListener('beforeunload', function() {
-    controller.abort();
-});
-startStream();
+  ui.appOnly.addEventListener("change", function() {
+    lines = [];
+    pending = [];
+    ui.out.replaceChildren();
+    updateCount();
+    startStream();
+  });
 
-function toggle(){
-    var btn =  document.getElementById("tgl");
-    if (stream){
-        stream = false;
-        btn.textContent = "Continue Streaming";
+  ui.level.addEventListener("change", rerender);
+
+  var filterTimer = null;
+  ui.filter.addEventListener("input", function() {
+    window.clearTimeout(filterTimer);
+    filterTimer = window.setTimeout(rerender, 150);
+  });
+
+  ui.pause.addEventListener("click", function() {
+    paused = !paused;
+    setPauseButton(paused);
+    if (!paused) {
+      flush();
     }
-    else {
-        stream = true;
-        btn.textContent = "Stop Streaming";
+    updateCount();
+  });
+
+  ui.clear.addEventListener("click", function() {
+    lines = [];
+    pending = [];
+    ui.out.replaceChildren();
+    updateCount();
+  });
+
+  ui.save.addEventListener("click", function() {
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (matches(lines[i])) {
+        out.push(lines[i].raw);
+      }
     }
-}
+    var blob = new Blob([out.join("\n") + "\n"], { type: "text/plain" });
+    var url = window.URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    var suffix = ui.appOnly.checked ? PKG.replace(/[^\w.-]/g, "_") : "device";
+    a.download = "logcat-" + suffix + ".txt";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function() { window.URL.revokeObjectURL(url); }, 10000);
+  });
+
+  window.addEventListener("beforeunload", function() {
+    if (controller) {
+      controller.abort();
+    }
+  });
+
+  startStream();
+})();
 </script>
+{% endblock %}

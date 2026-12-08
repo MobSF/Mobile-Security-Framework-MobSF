@@ -502,7 +502,10 @@
             <div class="card card-default">
               <!-- /.card-header -->
               <div class="card-body">
-                   
+                <div style="display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 8px;">
+                  <button type="button" id="upload_device_btn" class="btn btn-primary btn-sm" data-toggle="modal" data-target="#device_upload_modal"><i class="fas fa-file-upload"></i> Upload</button>
+                  <button type="button" id="download_device_btn" class="btn btn-primary btn-sm" data-toggle="modal" data-target="#device_download_modal"><i class="fas fa-file-download"></i> Download</button>
+                </div>
                    <div id="shell">
                     <output></output>
                     <div id="input-line" class="input-line">
@@ -550,6 +553,58 @@
   </div>
   </div>
 <!-- Modal -->
+<div class="modal fade" id="device_upload_modal" tabindex="-1" role="dialog" aria-labelledby="deviceUploadModalLabel" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="deviceUploadModalLabel">Upload File to Device</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="android_upload_file">Select File</label>
+          <input type="file" class="form-control-file" id="android_upload_file" required>
+        </div>
+        <div class="form-group">
+          <label for="android_upload_dest">Device Destination Directory</label>
+          <input type="text" class="form-control" id="android_upload_dest" value="/data/local/tmp" placeholder="/data/local/tmp">
+        </div>
+        <div id="android_upload_status" class="small text-muted"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary" id="android_upload_submit"><i class="fas fa-file-upload"></i> Upload</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="device_download_modal" tabindex="-1" role="dialog" aria-labelledby="deviceDownloadModalLabel" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="deviceDownloadModalLabel">Download File from Device</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="android_download_path">Device File Path</label>
+          <input type="text" class="form-control" id="android_download_path" placeholder="/data/local/tmp/file.txt">
+        </div>
+        <div id="android_download_status" class="small text-muted"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary" id="android_download_submit"><i class="fas fa-file-download"></i> Download</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="frida_attach_mdl" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">
   <div class="modal-dialog" role="document">
     <div class="modal-content">
@@ -792,7 +847,9 @@ var Terminal = Terminal || function (cmdLineContainer, outputContainer) {
 
     const CMDS_ = [
         'activities', 'exported_activities', 'services', 'receivers', 'providers', 'libraries',
-        'clear', 'date', 'echo', 'help', 'shell', 'pull', 'push',
+        'clear', 'date', 'echo', 'help', 'shell',
+        {% if extended_adb_commands %}
+        'pull', 'push',
         'devices', 'forward', 'start-server', 'kill-server', 'wait-for-device',
         'connect', 'reconnect', 'disconnect', 'usb', 'install', 'uninstall',
         'logcat', 'root', 'sideload', 'tcpip', 'unroot',
@@ -800,7 +857,7 @@ var Terminal = Terminal || function (cmdLineContainer, outputContainer) {
         'keygen', 'enable-verity', 'disable-verity', 'jdwp', 'bugreport',
         'backup', 'restore', 'install-multi-package', 'install-multiple',
         'sync', 'reverse', 'ppp', 'version',
-
+        {% endif %}
     ];
 
     var history_ = [];
@@ -913,6 +970,8 @@ var Terminal = Terminal || function (cmdLineContainer, outputContainer) {
       action(document.location.origin + '/execute_adb/', { cmd: exec_cmd }, function(json) {
           if (json.status==="ok")
             output(json.message, true, true);
+          else if (json.message)
+            output(json.message, true, true, true);
       });
     }
     function processNewCommand_(e) {
@@ -1679,6 +1738,111 @@ $("#stop").one( "click", function() {
     dump();
   });
   return false;  
+});
+
+// Upload file to Android device
+$("#android_upload_submit").click(function() {
+  var fileInput = document.getElementById("android_upload_file");
+  var destInput = document.getElementById("android_upload_dest");
+  var statusEl = document.getElementById("android_upload_status");
+  if (!fileInput.files || !fileInput.files.length) {
+    statusEl.className = "small text-danger";
+    statusEl.textContent = "Please select a file to upload.";
+    return;
+  }
+  var formData = new FormData();
+  formData.append("file", fileInput.files[0]);
+  formData.append("dest_dir", (destInput.value || "/data/local/tmp").trim());
+  formData.append("identifier", "{{ device_identifier|escapejs }}");
+  statusEl.className = "small text-info";
+  statusEl.textContent = "Uploading file to device...";
+  print_status("Uploading file to device...");
+  fetch("{% url 'android_upload_file' %}", {
+    method: "POST",
+    headers: {
+      "X-CSRFToken": "{{ csrf_token }}",
+      "X-Requested-With": "XMLHttpRequest"
+    },
+    body: formData
+  })
+  .then(function(resp) { return resp.json(); })
+  .then(function(json) {
+    if (json.status === "ok") {
+      var msg = "File uploaded to: " + json.remote_path;
+      statusEl.className = "small text-success";
+      statusEl.textContent = msg;
+      print_status(msg);
+      fileInput.value = "";
+    } else {
+      var err = json.message || "Failed to upload file.";
+      statusEl.className = "small text-danger";
+      statusEl.textContent = err;
+      print_status("Upload failed: " + err);
+    }
+  })
+  .catch(function() {
+    statusEl.className = "small text-danger";
+    statusEl.textContent = "Failed to upload file.";
+    print_status("Failed to upload file.");
+  });
+});
+
+// Download file from Android device
+$("#android_download_submit").click(function() {
+  var pathInput = document.getElementById("android_download_path");
+  var statusEl = document.getElementById("android_download_status");
+  var remotePath = (pathInput.value || "").trim();
+  if (!remotePath) {
+    statusEl.className = "small text-danger";
+    statusEl.textContent = "Please enter an absolute device file path.";
+    return;
+  }
+  var formData = new FormData();
+  formData.append("file", remotePath);
+  formData.append("identifier", "{{ device_identifier|escapejs }}");
+  statusEl.className = "small text-info";
+  statusEl.textContent = "Downloading file from device...";
+  print_status("Downloading file from device: " + remotePath);
+  fetch("{% url 'android_download_file' %}", {
+    method: "POST",
+    headers: {
+      "X-CSRFToken": "{{ csrf_token }}",
+      "X-Requested-With": "XMLHttpRequest"
+    },
+    body: formData
+  })
+  .then(function(resp) {
+    var contentType = resp.headers.get("Content-Type") || "";
+    if (resp.ok && contentType.indexOf("application/octet-stream") !== -1) {
+      var disposition = resp.headers.get("Content-Disposition") || "";
+      var match = disposition.match(/filename="([^"]+)"/);
+      var filename = match ? match[1] : (remotePath.split("/").pop() || "download");
+      return resp.blob().then(function(blob) {
+        var url = window.URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+        statusEl.className = "small text-success";
+        statusEl.textContent = "Downloaded: " + filename;
+        print_status("Downloaded file: " + filename);
+      });
+    }
+    return resp.json().then(function(json) {
+      var err = (json && json.message) ? json.message : "Failed to download file.";
+      statusEl.className = "small text-danger";
+      statusEl.textContent = err;
+      print_status("Download failed: " + err);
+    });
+  })
+  .catch(function() {
+    statusEl.className = "small text-danger";
+    statusEl.textContent = "Failed to download file.";
+    print_status("Failed to download file.");
+  });
 });
 
 //end document.ready
