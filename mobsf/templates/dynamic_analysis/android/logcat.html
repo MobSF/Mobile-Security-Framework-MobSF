@@ -213,10 +213,7 @@
     if (lines.length > MAX_LINES) {
       lines = lines.slice(-MAX_LINES);
       if (ui.level.value !== "V" || ui.filter.value.trim() !== "") {
-        rerender();
-        if (!stick) {
-          updateCount();
-        }
+        rerender(stick);
         return;
       }
     }
@@ -244,7 +241,8 @@
     push({ time: "", pid: "", tid: "", level: "", tag: "", msg: "--- " + msg + " ---", raw: msg });
   }
 
-  function rerender() {
+  function rerender(scrollToBottom) {
+    var prevTop = ui.out.scrollTop;
     var frag = document.createDocumentFragment();
     for (var i = 0; i < lines.length; i++) {
       if (matches(lines[i])) {
@@ -252,7 +250,7 @@
       }
     }
     ui.out.replaceChildren(frag);
-    ui.out.scrollTop = ui.out.scrollHeight;
+    ui.out.scrollTop = scrollToBottom === false ? prevTop : ui.out.scrollHeight;
     updateCount();
   }
 

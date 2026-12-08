@@ -236,7 +236,7 @@ def execute_adb(request, api=False):
                     ),
                 }, api)
             try:
-                cmd_args = shlex.split(stripped)
+                cmd_args = shlex.split(stripped, posix=(os.name != 'nt'))
             except ValueError:
                 return send_response({
                     'status': 'failed',
@@ -569,7 +569,7 @@ def _probe_android_remote_file(identifier, remote_path):
     probe_cmd = (
         f'if [ ! -e {quoted} ]; then echo MISSING; '
         f'elif [ ! -f {quoted} ]; then echo NOT_FILE; '
-        f'else (stat -c %s {quoted} 2>/dev/null || wc -c < {quoted}); fi'
+        f'else (stat -L -c %s {quoted} 2>/dev/null || wc -c < {quoted}); fi'
     )
     proc = subprocess.run(
         [get_adb(), '-s', identifier, 'shell', probe_cmd],
