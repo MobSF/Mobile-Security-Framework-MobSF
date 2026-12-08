@@ -563,35 +563,6 @@ def _validate_android_remote_path(raw_path, allow_root=False):
     return normalized
 
 
-def _probe_android_remote_file(identifier, remote_path):
-    """Verify remote target is a regular file within size limits before pull."""
-    quoted = shlex.quote(remote_path)
-    probe_cmd = (
-        f'if [ ! -e {quoted} ]; then echo MISSING; '
-        f'elif [ ! -f {quoted} ]; then echo NOT_FILE; '
-        f'else (stat -L -c %s {quoted} 2>/dev/null || wc -c < {quoted}); fi'
-    )
-    proc = subprocess.run(
-        [get_adb(), '-s', identifier, 'shell', probe_cmd],
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
-    out = (proc.stdout or b'').decode('utf8', 'ignore').strip()
-    if proc.returncode != 0 or not out:
-        return 'Unable to inspect remote file on device'
-    if out == 'MISSING':
-        return 'File not found on device'
-    if out == 'NOT_FILE':
-        return 'Only regular files can be downloaded'
-    size_token = out.splitlines()[-1].strip()
-    if not size_token.isdigit():
-        return 'Unable to determine remote file size'
-    if int(size_token) > MAX_DEVICE_TRANSFER_BYTES:
-        return 'File exceeds maximum download size (100 MB)'
-    return None
-
-
 # AJAX
 
 
@@ -689,10 +660,6 @@ def download_file(request, api=False):
         safe_name = sanitize_filename(Path(remote_path).name)
         if not safe_name or safe_name in ('.', '..'):
             data['message'] = 'Invalid device file name'
-            return send_response(data, api)
-        probe_err = _probe_android_remote_file(identifier, remote_path)
-        if probe_err:
-            data['message'] = probe_err
             return send_response(data, api)
         with tempfile.TemporaryDirectory(
                 prefix='mobsf_adb_download_') as tmp_dir:

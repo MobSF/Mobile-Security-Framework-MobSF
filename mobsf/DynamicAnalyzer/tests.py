@@ -279,8 +279,6 @@ class AndroidDeviceFileTransferTests(SimpleTestCase):
         pulled_path = {}
 
         def fake_run(args, **kwargs):
-            if args[3] == 'shell':
-                return mock.MagicMock(returncode=0, stdout=b'18\n', stderr=b'')
             pulled_path['local'] = Path(args[5])
             pulled_path['local'].write_bytes(b'secret-from-device')
             return mock.MagicMock(returncode=0, stdout=b'1 file pulled', stderr=b'')
@@ -298,7 +296,7 @@ class AndroidDeviceFileTransferTests(SimpleTestCase):
         self.assertEqual(resp.content, b'secret-from-device')
         self.assertFalse(pulled_path['local'].exists())
 
-    def test_download_file_rejects_invalid_paths_and_preflight_failures(self):
+    def test_download_file_rejects_invalid_paths_and_directories(self):
         bad_paths = ['', 'relative.txt', '/', '/data/../etc/passwd', '/tmp/a\nb']
         with (mock.patch.object(operations, 'get_device', return_value='dev-1'),
               mock.patch.object(operations.subprocess, 'run') as mock_run):
@@ -308,23 +306,14 @@ class AndroidDeviceFileTransferTests(SimpleTestCase):
                 self.assertEqual(json.loads(resp.content)['status'], 'failed', msg=path)
             mock_run.assert_not_called()
 
-        for probe_out in (
-            b'MISSING\n',
-            b'NOT_FILE\n',
-            f'{operations.MAX_DEVICE_TRANSFER_BYTES + 1}\n'.encode(),
-        ):
-            called_cmds = []
+        def fake_dir_pull(args, **kwargs):
+            Path(args[5]).mkdir()
+            return mock.MagicMock(returncode=0, stdout=b'', stderr=b'')
 
-            def fake_probe(args, _out=probe_out, _cmds=called_cmds, **kwargs):
-                _cmds.append(args[3])
-                return mock.MagicMock(returncode=0, stdout=_out, stderr=b'')
-
-            with (mock.patch.object(operations, 'get_device', return_value='dev-1'),
-                  mock.patch.object(operations, 'get_adb', return_value='/usr/bin/adb'),
-                  mock.patch.object(
-                      operations.subprocess, 'run', side_effect=fake_probe)):
-                resp = self._download({'file': '/data/local/tmp/target'})
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(json.loads(resp.content)['status'], 'failed')
-            # Must reject during preflight without invoking adb pull
-            self.assertEqual(called_cmds, ['shell'])
+        with (mock.patch.object(operations, 'get_device', return_value='dev-1'),
+              mock.patch.object(operations, 'get_adb', return_value='/usr/bin/adb'),
+              mock.patch.object(
+                  operations.subprocess, 'run', side_effect=fake_dir_pull)):
+            resp = self._download({'file': '/data/local/tmp'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(json.loads(resp.content)['status'], 'failed')
