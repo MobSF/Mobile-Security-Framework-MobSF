@@ -212,6 +212,13 @@
     ui.out.appendChild(frag);
     if (lines.length > MAX_LINES) {
       lines = lines.slice(-MAX_LINES);
+      if (ui.level.value !== "V" || ui.filter.value.trim() !== "") {
+        rerender();
+        if (!stick) {
+          updateCount();
+        }
+        return;
+      }
     }
     while (ui.out.childElementCount > MAX_LINES) {
       ui.out.removeChild(ui.out.firstElementChild);

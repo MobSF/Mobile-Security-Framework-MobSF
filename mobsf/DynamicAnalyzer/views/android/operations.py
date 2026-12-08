@@ -214,17 +214,20 @@ def execute_adb(request, api=False):
         }, api)
     cmd = request.POST['cmd']
     if cmd:
-        try:
-            cmd_args = shlex.split(cmd)
-        except ValueError:
-            return send_response({
-                'status': 'failed',
-                'message': 'Invalid ADB command syntax',
-            }, api)
-        if not cmd_args:
+        stripped = cmd.strip()
+        if not stripped:
             return send_response(data, api)
-        if not getattr(settings, 'EXTENDED_ADB_COMMANDS', False):
-            if cmd_args[0] != 'shell':
+        parts = stripped.split(None, 1)
+        subcmd = parts[0]
+        if subcmd == 'shell':
+            if len(parts) < 2 or not parts[1].strip():
+                return send_response({
+                    'status': 'failed',
+                    'message': 'Incomplete command. Expecting "shell <cmd>"',
+                }, api)
+            cmd_args = ['shell', parts[1].strip()]
+        else:
+            if not getattr(settings, 'EXTENDED_ADB_COMMANDS', False):
                 return send_response({
                     'status': 'failed',
                     'message': (
@@ -232,10 +235,12 @@ def execute_adb(request, api=False):
                         'permitted unless EXTENDED_ADB_COMMANDS is enabled.'
                     ),
                 }, api)
-            if len(cmd_args) < 2:
+            try:
+                cmd_args = shlex.split(stripped)
+            except ValueError:
                 return send_response({
                     'status': 'failed',
-                    'message': 'Incomplete command. Expecting "shell <cmd>"',
+                    'message': 'Invalid ADB command syntax',
                 }, api)
         identifier = get_device(request)
         if not identifier:
@@ -558,6 +563,35 @@ def _validate_android_remote_path(raw_path, allow_root=False):
     return normalized
 
 
+def _probe_android_remote_file(identifier, remote_path):
+    """Verify remote target is a regular file within size limits before pull."""
+    quoted = shlex.quote(remote_path)
+    probe_cmd = (
+        f'if [ ! -e {quoted} ]; then echo MISSING; '
+        f'elif [ ! -f {quoted} ]; then echo NOT_FILE; '
+        f'else (stat -c %s {quoted} 2>/dev/null || wc -c < {quoted}); fi'
+    )
+    proc = subprocess.run(
+        [get_adb(), '-s', identifier, 'shell', probe_cmd],
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    out = (proc.stdout or b'').decode('utf8', 'ignore').strip()
+    if proc.returncode != 0 or not out:
+        return 'Unable to inspect remote file on device'
+    if out == 'MISSING':
+        return 'File not found on device'
+    if out == 'NOT_FILE':
+        return 'Only regular files can be downloaded'
+    size_token = out.splitlines()[-1].strip()
+    if not size_token.isdigit():
+        return 'Unable to determine remote file size'
+    if int(size_token) > MAX_DEVICE_TRANSFER_BYTES:
+        return 'File exceeds maximum download size (100 MB)'
+    return None
+
+
 # AJAX
 
 
@@ -655,6 +689,10 @@ def download_file(request, api=False):
         safe_name = sanitize_filename(Path(remote_path).name)
         if not safe_name or safe_name in ('.', '..'):
             data['message'] = 'Invalid device file name'
+            return send_response(data, api)
+        probe_err = _probe_android_remote_file(identifier, remote_path)
+        if probe_err:
+            data['message'] = probe_err
             return send_response(data, api)
         with tempfile.TemporaryDirectory(
                 prefix='mobsf_adb_download_') as tmp_dir:

@@ -1753,6 +1753,7 @@ $("#android_upload_submit").click(function() {
   var formData = new FormData();
   formData.append("file", fileInput.files[0]);
   formData.append("dest_dir", (destInput.value || "/data/local/tmp").trim());
+  formData.append("identifier", "{{ device_identifier|escapejs }}");
   statusEl.className = "small text-info";
   statusEl.textContent = "Uploading file to device...";
   print_status("Uploading file to device...");
@@ -1798,6 +1799,7 @@ $("#android_download_submit").click(function() {
   }
   var formData = new FormData();
   formData.append("file", remotePath);
+  formData.append("identifier", "{{ device_identifier|escapejs }}");
   statusEl.className = "small text-info";
   statusEl.textContent = "Downloading file from device...";
   print_status("Downloading file from device: " + remotePath);
