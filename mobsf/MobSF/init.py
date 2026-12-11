@@ -44,8 +44,9 @@ def first_run(secret_file, base_dir, mobsf_home):
         try:
             secret_key = get_random()
             secret_file.write_text(secret_key)
-        except IOError:
-            raise Exception('Secret file generation failed' % secret_file)
+        except IOError as exp:
+            raise Exception(
+                f'Secret file generation failed: {secret_file}') from exp
         # Run Once
         make_migrations(base_dir)
         migrate(base_dir)
