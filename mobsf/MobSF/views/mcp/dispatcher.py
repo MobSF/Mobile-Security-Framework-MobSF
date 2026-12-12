@@ -48,37 +48,33 @@ _DEFAULT_LOGCAT_LINES = 200
 _DEFAULT_LOGCAT_TIMEOUT = 5
 
 
-class DispatchError(ValueError):
-    """Raised when MCP arguments cannot be dispatched safely."""
-
-
 def _build_uploaded_file(arguments):
     """Validate and decode a base64 upload into a SimpleUploadedFile."""
     filename = arguments.get('filename')
     file_b64 = arguments.get('file_base64')
     if not isinstance(filename, str) or not filename.strip():
-        raise DispatchError('Missing or invalid filename')
+        return None, 'Missing or invalid filename'
     if not isinstance(file_b64, str) or not file_b64:
-        raise DispatchError('Missing or invalid file_base64')
+        return None, 'Missing or invalid file_base64'
     if ('/' in filename or '\\' in filename
             or is_path_traversal(filename)):
-        raise DispatchError('Invalid filename')
+        return None, 'Invalid filename'
     safe_name = sanitize_filename(filename)
     max_bytes = getattr(
         settings, 'DATA_UPLOAD_MAX_MEMORY_SIZE', 256 * 1024 * 1024)
     max_b64_len = ((max_bytes // 3) + 2) * 4
     if len(file_b64) > max_b64_len:
-        raise DispatchError('Uploaded file exceeds maximum allowed size')
+        return None, 'Uploaded file exceeds maximum allowed size'
     try:
         raw = base64.b64decode(file_b64, validate=True)
-    except ValueError as exc:
-        raise DispatchError('Invalid base64 file content') from exc
+    except ValueError:
+        return None, 'Invalid base64 file content'
     if len(raw) > max_bytes:
-        raise DispatchError('Uploaded file exceeds maximum allowed size')
+        return None, 'Uploaded file exceeds maximum allowed size'
     content_type = arguments.get('content_type') or 'application/octet-stream'
     if not isinstance(content_type, str):
         content_type = 'application/octet-stream'
-    return SimpleUploadedFile(safe_name, raw, content_type=content_type)
+    return SimpleUploadedFile(safe_name, raw, content_type=content_type), None
 
 
 def _populate_querydict(spec, arguments):
@@ -94,12 +90,12 @@ def _populate_querydict(spec, arguments):
             continue
         if key in spec.list_params:
             if not isinstance(value, list):
-                raise DispatchError(f'Parameter {key} must be a list')
+                return None, f'Parameter {key} must be a list'
             qd.setlist(f'{key}[]', [str(item) for item in value])
         else:
             qd[key] = str(value)
     qd._mutable = False
-    return qd
+    return qd, None
 
 
 def _build_internal_request(outer_request, spec, arguments):
@@ -119,15 +115,21 @@ def _build_internal_request(outer_request, spec, arguments):
     req.META.setdefault('SERVER_NAME', 'localhost')
     req.META.setdefault('SERVER_PORT', '8000')
     req.user = getattr(outer_request, 'user', AnonymousUser())
+    req.session = getattr(outer_request, 'session', {})
     req._mobsf_api_authenticated = True
-    params = _populate_querydict(spec, arguments)
+    params, err = _populate_querydict(spec, arguments)
+    if err:
+        return None, err
     if spec.method == 'GET':
         req.GET = params
     else:
         req.POST = params
     if spec.file_upload:
-        req.FILES['file'] = _build_uploaded_file(arguments)
-    return req
+        uploaded, err = _build_uploaded_file(arguments)
+        if err:
+            return None, err
+        req.FILES['file'] = uploaded
+    return req, None
 
 
 def _read_streaming_response(response, arguments):
@@ -175,8 +177,14 @@ def _read_streaming_response(response, arguments):
             lines.append(item)
     finally:
         stop_event.set()
-        response.close()
-        thread.join(timeout=1.0)
+        cancel = getattr(response, '_mobsf_cancel', None)
+        if callable(cancel):
+            cancel()
+        thread.join(timeout=2.0)
+        try:
+            response.close()
+        except ValueError:
+            pass
     return {
         'content': [{'type': 'text', 'text': ''.join(lines)}],
         'isError': response.status_code >= 400,
@@ -237,11 +245,10 @@ def _format_http_response(spec, response, arguments):
 
 def dispatch_tool(outer_request, spec, arguments):
     """Dispatch an MCP tool call to its underlying MobSF REST API view."""
-    try:
-        internal_req = _build_internal_request(outer_request, spec, arguments)
-    except DispatchError as exc:
+    internal_req, err = _build_internal_request(outer_request, spec, arguments)
+    if err is not None:
         return {
-            'content': [{'type': 'text', 'text': json.dumps({'error': str(exc)})}],
+            'content': [{'type': 'text', 'text': json.dumps({'error': err})}],
             'isError': True,
         }
     try:

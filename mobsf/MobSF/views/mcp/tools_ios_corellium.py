@@ -508,6 +508,12 @@ def _app_and_device_tools():
                         'type': 'string', 'description': 'Optional action.',
                     },
                     'pid': {'type': 'string', 'description': 'Optional process ID.'},
+                    'new_bundle_id': {
+                        'type': 'string',
+                        'description': (
+                            'Target bundle ID (required when attaching to a PID).'
+                        ),
+                    },
                 },
                 required=(
                     'instance_id',

@@ -95,6 +95,16 @@ class McpServerProtocolTests(SimpleTestCase):
         )
         self.assertEqual(resp.status_code, 403)
 
+    def test_forged_host_matching_origin_still_rejected(self):
+        resp = self._call(
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+            headers={
+                'HTTP_HOST': 'attacker.example',
+                'HTTP_ORIGIN': 'http://attacker.example',
+            },
+        )
+        self.assertEqual(resp.status_code, 403)
+
     def test_localhost_origin_allowed(self):
         resp = self._call(
             {'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
@@ -167,6 +177,7 @@ class McpServerProtocolTests(SimpleTestCase):
         for name in (
             'mobsf_delete_scan',
             'mobsf_android_adb_command',
+            'mobsf_frida_get_dependencies',
             'mobsf_ios_ssh_execute',
             'mobsf_ios_device_ssh_execute',
             'mobsf_ios_corellium_destroy_instance',
@@ -203,6 +214,17 @@ class McpServerProtocolTests(SimpleTestCase):
         })
         self.assertEqual(json.loads(extra.content)['error']['code'], -32602)
 
+        null_param = self._call({
+            'jsonrpc': '2.0',
+            'id': 7,
+            'method': 'tools/call',
+            'params': {
+                'name': 'mobsf_android_logcat',
+                'arguments': {'package': 'com.example.app', 'max_lines': None},
+            },
+        })
+        self.assertEqual(json.loads(null_param.content)['error']['code'], -32602)
+
 
 class McpDispatcherTests(SimpleTestCase):
     """Tests for internal REST API dispatch, uploads, binary, and streaming."""
@@ -229,6 +251,7 @@ class McpDispatcherTests(SimpleTestCase):
             captured['method'] = req.method
             captured['page'] = req.GET.get('page')
             captured['authed'] = req._mobsf_api_authenticated
+            captured['has_session'] = hasattr(req, 'session')
             return JsonResponse({'content': []})
 
         spec = ToolSpec(
@@ -244,6 +267,7 @@ class McpDispatcherTests(SimpleTestCase):
         self.assertEqual(captured['method'], 'GET')
         self.assertEqual(captured['page'], '2')
         self.assertTrue(captured['authed'])
+        self.assertTrue(captured['has_session'])
 
     def test_dispatch_list_param_scripts(self):
         captured = {}
@@ -379,6 +403,43 @@ class McpDispatcherTests(SimpleTestCase):
         self.assertIn('line-2', res['content'][0]['text'])
         self.assertNotIn('line-10', res['content'][0]['text'])
         self.assertTrue(closed['value'])
+
+    def test_dispatch_streaming_logcat_invokes_cancel_on_timeout(self):
+        import threading
+
+        unblock = threading.Event()
+        cancelled = {'value': False}
+
+        def generator():
+            yield ':ok\n\n'
+            unblock.wait(timeout=5)
+
+        def cancel_hook():
+            cancelled['value'] = True
+            unblock.set()
+
+        def fake_logcat(req):
+            resp = StreamingHttpResponse(
+                generator(), content_type='text/event-stream')
+            resp._mobsf_cancel = cancel_hook
+            return resp
+
+        spec = ToolSpec(
+            name='mobsf_android_logcat',
+            description='test',
+            endpoint='/api/v1/android/logcat',
+            method='POST',
+            view=fake_logcat,
+            streaming=True,
+            input_schema=build_schema(),
+        )
+        res = dispatcher.dispatch_tool(
+            self._authed_request(),
+            spec,
+            {'package': 'com.example.app', 'max_lines': 10, 'timeout_seconds': 1},
+        )
+        self.assertFalse(res['isError'])
+        self.assertTrue(cancelled['value'])
 
 
 class McpStdioBridgeTests(SimpleTestCase):

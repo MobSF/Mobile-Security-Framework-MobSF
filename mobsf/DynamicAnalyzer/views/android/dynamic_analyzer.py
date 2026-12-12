@@ -951,6 +951,17 @@ def logcat(request, api=False):
             )
             short_pkg = safe_pkg[-15:]
 
+            def _stop_logcat():
+                if logcat_proc.poll() is None:
+                    logcat_proc.terminate()
+                    try:
+                        logcat_proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        logcat_proc.kill()
+                        logcat_proc.wait()
+                if logcat_proc.stdout and not logcat_proc.stdout.closed:
+                    logcat_proc.stdout.close()
+
             def read_process():
                 try:
                     yield ':ok\n\n'
@@ -959,18 +970,16 @@ def logcat(request, api=False):
                                 or safe_pkg in line
                                 or short_pkg in line):
                             yield f'data:{line.rstrip()}\n\n'
+                except ValueError:
+                    pass
                 finally:
-                    if logcat_proc.stdout:
-                        logcat_proc.stdout.close()
-                    if logcat_proc.poll() is None:
-                        logcat_proc.terminate()
-                        try:
-                            logcat_proc.wait(timeout=2)
-                        except subprocess.TimeoutExpired:
-                            logcat_proc.kill()
-                            logcat_proc.wait()
-            return StreamingHttpResponse(read_process(),
-                                         content_type='text/event-stream')
+                    _stop_logcat()
+            resp = StreamingHttpResponse(
+                read_process(),
+                content_type='text/event-stream',
+            )
+            resp._mobsf_cancel = _stop_logcat
+            return resp
         return print_n_send_error_response(
             request,
             'Invalid parameters',

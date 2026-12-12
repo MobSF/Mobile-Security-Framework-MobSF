@@ -60,7 +60,26 @@ def get_android_tools():
                     },
                     'device_mode': {
                         'type': 'string',
-                        'description': 'Device mode (e.g. auto, root, non_root).',
+                        'enum': ['auto', 'rooted', 'gadget'],
+                        'description': (
+                            'Device mode ("auto", "rooted", or "gadget").'
+                        ),
+                    },
+                    'uninstall_existing': {
+                        'type': 'string',
+                        'enum': ['0', '1'],
+                        'description': (
+                            'Set to "1" to confirm uninstalling an existing '
+                            'app before installing a re-signed Gadget APK.'
+                        ),
+                    },
+                    'replace_existing_gadget': {
+                        'type': 'string',
+                        'enum': ['0', '1'],
+                        'description': (
+                            'Set to "1" to confirm replacing an existing '
+                            'third-party Frida Gadget injection.'
+                        ),
                     },
                     'identifier': _IDENTIFIER_PROP,
                 },
@@ -319,14 +338,22 @@ def get_android_tools():
                     },
                     'frida_action': {
                         'type': 'string',
-                        'enum': ['spawn', 'session', 'ps'],
+                        'enum': ['spawn', 'session', 'ps', 'get'],
                         'description': (
-                            'Optional Frida action ("spawn", "session", "ps").'
+                            'Optional Frida action ("spawn", "session", '
+                            '"ps", "get").'
                         ),
                     },
                     'pid': {
                         'type': 'string',
                         'description': 'Optional process ID for session attach.',
+                    },
+                    'new_package': {
+                        'type': 'string',
+                        'description': (
+                            'Target package name (required when attaching '
+                            'to a PID).'
+                        ),
                     },
                     'identifier': _IDENTIFIER_PROP,
                 },
@@ -365,7 +392,7 @@ def get_android_tools():
                 },
                 required=('hash',),
             ),
-            annotations=read_only_annotations(),
+            annotations=destructive_annotations(open_world=True),
         ),
         ToolSpec(
             name='mobsf_frida_logs',

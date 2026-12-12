@@ -180,6 +180,12 @@ def get_ios_device_tools():
                         'type': 'string', 'description': 'Optional action.',
                     },
                     'pid': {'type': 'string', 'description': 'Optional process ID.'},
+                    'new_bundle_id': {
+                        'type': 'string',
+                        'description': (
+                            'Target bundle ID (required when attaching to a PID).'
+                        ),
+                    },
                 },
                 required=(
                     'device_id',

@@ -65,8 +65,6 @@ def validate_arguments(spec, arguments):
         if unknown:
             return f'Unknown parameter(s): {", ".join(sorted(unknown))}'
     for key, value in arguments.items():
-        if value is None:
-            continue
         prop_schema = properties.get(key)
         if prop_schema is None:
             continue

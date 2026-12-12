@@ -66,9 +66,6 @@ def _is_origin_allowed(request):
     hostname = parsed.hostname.lower()
     if hostname in _LOCALHOST_HOSTS:
         return True
-    request_host = request.get_host().split(':')[0].lower()
-    if hostname == request_host:
-        return True
     extra = getattr(settings, 'MCP_ALLOWED_ORIGINS', '') or ''
     allowed = {item.strip() for item in extra.split(',') if item.strip()}
     return origin in allowed
