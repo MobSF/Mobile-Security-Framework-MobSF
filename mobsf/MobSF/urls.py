@@ -36,6 +36,7 @@ from mobsf.MobSF.views.api import api_static_analysis as api_sz
 from mobsf.MobSF.views.api import api_android_dynamic_analysis as api_dz
 from mobsf.MobSF.views.api import api_ios_dynamic_analysis as api_idz
 from mobsf.MobSF.views.api import api_ios_device_analysis as api_iddz
+from mobsf.MobSF.views.mcp import server as mcp_server
 from mobsf.StaticAnalyzer.views.common import (
     appsec,
     async_task,
@@ -210,6 +211,8 @@ urlpatterns = [
             api_iddz.api_device_download_app_data),
     re_path(r'^api/v1/ios/device_report_json$',
             api_iddz.api_device_report_json),
+    # Embedded MCP Server
+    re_path(r'^mcp/?$', mcp_server.mcp_endpoint, name='mcp_endpoint'),
 ]
 if not settings.API_ONLY:
     urlpatterns.extend([
