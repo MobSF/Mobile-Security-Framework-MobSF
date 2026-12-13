@@ -147,6 +147,15 @@ class McpServerProtocolTests(SimpleTestCase):
         })
         self.assertEqual(resp.status_code, 202)
 
+    def test_request_with_id_and_notifications_prefix_returns_method_not_found(self):
+        resp = self._call({
+            'jsonrpc': '2.0',
+            'id': 9,
+            'method': 'notifications/unknown',
+        })
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(json.loads(resp.content)['error']['code'], -32601)
+
     def test_parse_error_and_invalid_method(self):
         bad_json = self._call(body=b'{not json')
         self.assertEqual(bad_json.status_code, 400)
@@ -480,3 +489,22 @@ class McpStdioBridgeTests(SimpleTestCase):
         lines = stdout.getvalue().strip().splitlines()
         self.assertEqual(len(lines), 1)
         self.assertEqual(json.loads(lines[0])['id'], 1)
+
+    def test_run_bridge_returns_error_on_empty_502_body(self):
+        fake_session = mock.MagicMock()
+        fake_session.headers = {}
+        fake_session.post.return_value = mock.MagicMock(status_code=502, text='')
+
+        stdin = io.StringIO('{"jsonrpc":"2.0","id":7,"method":"ping"}\n')
+        stdout = io.StringIO()
+        stdio_bridge.run_bridge(
+            'http://127.0.0.1:8000/mcp',
+            TEST_KEY,
+            stdin=stdin,
+            stdout=stdout,
+            session=fake_session,
+        )
+        reply = json.loads(stdout.getvalue().strip())
+        self.assertEqual(reply['id'], 7)
+        self.assertEqual(reply['error']['code'], -32603)
+        self.assertIn('502', reply['error']['message'])

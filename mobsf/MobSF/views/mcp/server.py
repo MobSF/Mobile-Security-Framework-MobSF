@@ -138,7 +138,7 @@ def _handle_rpc_message(request, message):
     is_notification = 'id' not in message
     req_id = message.get('id')
     params = message.get('params')
-    if is_notification or method.startswith('notifications/'):
+    if is_notification:
         return HttpResponse(status=202)
     if method == 'initialize':
         return _jsonrpc_response(req_id, result=_handle_initialize(params))

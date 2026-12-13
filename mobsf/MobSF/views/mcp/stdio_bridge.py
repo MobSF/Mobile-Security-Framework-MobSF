@@ -42,8 +42,6 @@ def _forward_message(session, endpoint, raw_line, timeout):
             'id': req_id,
             'error': {'code': -32603, 'message': f'MobSF request failed: {exc}'},
         })
-    if resp.status_code == 202 or not resp.text.strip():
-        return None
     if resp.status_code >= 400:
         if is_notification:
             return None
@@ -55,6 +53,8 @@ def _forward_message(session, endpoint, raw_line, timeout):
                 'message': f'MobSF HTTP {resp.status_code}',
             },
         })
+    if resp.status_code == 202 or not resp.text.strip():
+        return None
     return resp.text.strip()
 
 

@@ -142,9 +142,10 @@ def _read_streaming_response(response, arguments):
     stop_event = threading.Event()
 
     def _reader():
+        count = 0
         try:
             for chunk in response.streaming_content:
-                if stop_event.is_set():
+                if stop_event.is_set() or count >= max_lines:
                     break
                 text = (
                     chunk.decode('utf-8', errors='replace')
@@ -152,6 +153,7 @@ def _read_streaming_response(response, arguments):
                     else str(chunk)
                 )
                 line_queue.put(text)
+                count += 1
         except Exception as exc:
             line_queue.put(exc)
         finally:
