@@ -32,7 +32,7 @@ jobs:
     - name: Setup pip, poetry and tox
       run: |
         python -m ensurepip --upgrade
-        python -m pip install pip poetry==1.8.4
+        python -m pip install pip poetry==2.5.3
         python -m pip install --upgrade setuptools tox
 
     - name: Lint on Ubuntu

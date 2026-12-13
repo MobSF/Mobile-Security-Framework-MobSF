@@ -39,7 +39,7 @@ fi
 
 # Install dependencies and set up the environment
 echo '[INSTALL] Installing Requirements'
-python3 -m pip install --no-cache-dir wheel poetry==1.8.4
+python3 -m pip install --no-cache-dir wheel poetry==2.5.3
 python3 -m poetry lock
 python3 -m poetry install --no-root --only main --no-interaction --no-ansi
 
