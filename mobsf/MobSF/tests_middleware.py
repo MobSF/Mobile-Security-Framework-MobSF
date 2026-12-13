@@ -110,6 +110,35 @@ class RestApiAuthMiddlewareTests(SimpleTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(req._mobsf_api_authenticated)
 
+    def test_mcp_rejects_unauthenticated(self):
+        req = self.factory.post('/mcp', data='{}', content_type='application/json')
+        resp = self.middleware(req)
+        self.assertEqual(resp.status_code, 401)
+        self.assertFalse(req._mobsf_api_authenticated)
+        self.assertIn('Bearer', resp['WWW-Authenticate'])
+
+    def test_mcp_allows_valid_bearer_key(self):
+        with mock.patch(
+            'mobsf.MobSF.views.api.api_middleware.api_key',
+            return_value='secret-key',
+        ):
+            req = self.factory.post(
+                '/mcp',
+                data='{}',
+                content_type='application/json',
+                HTTP_AUTHORIZATION='Bearer secret-key',
+            )
+            resp = self.middleware(req)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(req._mobsf_api_authenticated)
+
+    @override_settings(MCP_ENABLED=False)
+    def test_mcp_disabled_returns_404(self):
+        req = self.factory.post('/mcp', data='{}', content_type='application/json')
+        resp = self.middleware(req)
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(req._mobsf_api_authenticated)
+
     @override_settings(DISABLE_AUTHENTICATION=False)
     def test_decorators_require_middleware_auth_flag(self):
         @login_required

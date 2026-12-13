@@ -21,6 +21,7 @@ classifiers = [
 
 [tool.poetry.scripts]
 mobsf = "mobsf.__main__:main"
+mobsf-mcp = "mobsf.MobSF.views.mcp.stdio_bridge:main"
 
 [tool.poetry.dependencies]
 python = "^3.12"
