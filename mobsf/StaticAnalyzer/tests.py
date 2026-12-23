@@ -963,6 +963,42 @@ class IOSPlistAndFrameworkTrackerTests(SimpleTestCase):
             'warning',
         )
 
+    def test_check_transport_security_reads_plist_booleans(self):
+        import plistlib
+
+        def severities(domain_config):
+            # Go through a real plist, where <true/> and <false/> become bool.
+            plist_data = plistlib.loads(plistlib.dumps({
+                'NSAppTransportSecurity': {
+                    'NSExceptionDomains': {'api.example.com': domain_config},
+                },
+            }))
+            return {
+                item['issue'].split(' ')[0]: item['severity']
+                for item in check_transport_security(plist_data)
+            }
+
+        fs_issue = 'NSExceptionRequiresForwardSecrecy'
+        ct_issue = 'NSRequiresCertificateTransparency'
+        for key in (
+                'NSExceptionRequiresForwardSecrecy',
+                'NSTemporaryExceptionRequiresForwardSecrecy',
+                'NSThirdPartyExceptionRequiresForwardSecrecy'):
+            for value in (False, 'NO'):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(
+                        severities({key: value}).get(fs_issue), 'high')
+            with self.subTest(key=key, value=True):
+                self.assertNotIn(fs_issue, severities({key: True}))
+        self.assertNotIn(fs_issue, severities({}))
+
+        for value, severity in (
+                (True, 'secure'), ('YES', 'secure'),
+                (False, 'warning'), ('NO', 'warning')):
+            with self.subTest(key=ct_issue, value=value):
+                self.assertEqual(
+                    severities({ct_issue: value}).get(ct_issue), severity)
+
     def test_get_embedded_framework_deps_extracts_bundle_identifiers(self):
         import plistlib
         import tempfile

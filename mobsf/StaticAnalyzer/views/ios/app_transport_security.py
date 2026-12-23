@@ -167,14 +167,13 @@ def check_transport_security(p_list):
                         ),
                     }
                     ats.append(findings)
-                old1 = config.get(
-                    'NSTemporaryExceptionRequiresForwardSecrecy', False)
-                old2 = config.get(
-                    'NSThirdPartyExceptionRequiresForwardSecrecy', False)
-                cur = config.get(
-                    'NSExceptionRequiresForwardSecrecy', False)
-                fsc = [old1, old2, cur]
-                if (old1 or old2 or cur) and 'NO' in fsc:
+                # Info.plist booleans are parsed as bool, 'NO' is a string value
+                fsc = [
+                    config.get('NSTemporaryExceptionRequiresForwardSecrecy'),
+                    config.get('NSThirdPartyExceptionRequiresForwardSecrecy'),
+                    config.get('NSExceptionRequiresForwardSecrecy'),
+                ]
+                if False in fsc or 'NO' in fsc:
                     findings = {
                         'issue': ('NSExceptionRequiresForwardSecrecy '
                                   'set to NO'
@@ -216,7 +215,7 @@ def check_transport_security(p_list):
                             'This key is optional. The default value is NO.'),
                     }
                     ats.append(findings)
-                elif ct_tag == 'YES':
+                elif ct_tag in (True, 'YES'):
                     findings = {
                         'issue': ('NSRequiresCertificateTransparency'
                                   ' set to YES for {}'.format(domain)),
