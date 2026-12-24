@@ -844,7 +844,7 @@ def manifest_analysis(app_dic, man_data_dic):
                                                         ('exported_provider_signature_new', (itemname, item, perm + prot), (itemname)))
                                                 if protlevel == 'signatureOrSystem':
                                                     ret_list.append(
-                                                        ('exported_provider_signatureorsystem_new', (itemname, item, perm + prot), (an_or_a, itemname)))
+                                                        ('exported_provider_signatureorsystem_new', (itemname, item, perm + prot), (itemname)))
                                             else:
                                                 ret_list.append(
                                                     ('exported_provider_unknown_new', (itemname, item, perm), (itemname)))
@@ -868,23 +868,23 @@ def manifest_analysis(app_dic, man_data_dic):
                                                 if prot_level_exist:
                                                     if protlevel == 'normal':
                                                         ret_list.append(
-                                                            ('exported_provider_normal_app_new', (itemname, item, perm + prot), (an_or_a, itemname)))
+                                                            ('exported_provider_normal_app_new', (itemname, item, perm + prot), (itemname)))
                                                         exp_count[cnt_id] = exp_count[
                                                             cnt_id] + 1
                                                     elif protlevel == 'dangerous':
                                                         ret_list.append(
-                                                            ('exported_provider_danger_app_new', (itemname, item, perm + prot), (an_or_a, itemname)))
+                                                            ('exported_provider_danger_app_new', (itemname, item, perm + prot), (itemname)))
                                                         exp_count[cnt_id] = exp_count[
                                                             cnt_id] + 1
                                                     elif protlevel == 'signature':
                                                         ret_list.append(
-                                                            ('exported_provider_signature_app_new', (itemname, item, perm + prot), (an_or_a, itemname)))
+                                                            ('exported_provider_signature_app_new', (itemname, item, perm + prot), (itemname)))
                                                     elif protlevel == 'signatureOrSystem':
                                                         ret_list.append(
-                                                            ('exported_provider_signatureorsystem_app_new', (itemname, item, perm + prot), (an_or_a, itemname)))
+                                                            ('exported_provider_signatureorsystem_app_new', (itemname, item, perm + prot), (itemname)))
                                                 else:
                                                     ret_list.append(
-                                                        ('exported_provider_unknown_app_new', (itemname, item, perm), (an_or_a, itemname)))
+                                                        ('exported_provider_unknown_app_new', (itemname, item, perm), (itemname)))
                                                     exp_count[cnt_id] = exp_count[
                                                         cnt_id] + 1
                                     # Esteve 08.08.2016 - end
