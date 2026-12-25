@@ -20,8 +20,10 @@ _GRADLE_COORD_RE = re.compile(
     r'["\']([\w.-]+):([\w.-]+):(\d[\w.+-]*)["\']', re.ASCII)
 _GRADLE_LOCK_LINE_RE = re.compile(
     r'^\s*([\w.-]+):([\w.-]+):(\d[\w.+-]*)=', re.ASCII)
+# CocoaPods quotes entries such as "gRPC-C++ (1.44.0)" or "!ProtoCompiler
+# (3.21.5)" in Podfile.lock, so allow an opening quote and a leading '!'.
 _PODFILE_LOCK_ITEM_RE = re.compile(
-    r'^ {2}- ([\w.+-]+)(?:/[\w.+-]+)* \((\d[\w.+-]*)\)', re.ASCII)
+    r'^ {2}- "?(!?[\w.+-]+)(?:/[\w.+-]+)* \((\d[\w.+-]*)\)', re.ASCII)
 _CARTFILE_RESOLVED_RE = re.compile(
     r'^\s*(github|git)\s+"([^"\n]{1,256})"\s+"v?(\d[\w.+-]*)"', re.ASCII)
 _GITHUB_REPO_RE = re.compile(

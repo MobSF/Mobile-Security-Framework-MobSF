@@ -200,6 +200,32 @@ class SBOMExtractionTests(SimpleTestCase):
             self.assertIn('Socket.IO-Client-Swift@16.1.0', versioned)
             self.assertFalse(any(v.startswith('Flutter@') for v in versioned))
 
+    def test_ios_sbom_podfile_lock_quoted_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # CocoaPods quotes names with '+' or a leading '!'
+            (Path(tmp) / 'Podfile.lock').write_text(
+                'PODS:\n'
+                '  - "!ProtoCompiler (3.21.5)":\n'
+                '    - Protobuf (~> 3.0)\n'
+                '  - "gRPC-C++ (1.44.0)":\n'
+                '    - "gRPC-C++/Implementation (= 1.44.0)"\n'
+                '  - "gRPC-C++/Implementation (1.44.0)":\n'
+                '    - "gRPC-C++/Interface (= 1.44.0)"\n'
+                '  - "NSObject+Rx (5.2.2)":\n'
+                '    - RxSwift (~> 6.0)\n'
+                '  - nanopb (2.30909.0)\n'
+                'DEPENDENCIES:\n'
+                '  - "gRPC-C++ (2.0.0)"\n',
+                encoding='utf-8')
+
+            versioned = extract_ios_sbom({'app_dir': tmp})
+            self.assertEqual(versioned, [
+                '!ProtoCompiler@3.21.5',
+                'NSObject+Rx@5.2.2',
+                'gRPC-C++@1.44.0',
+                'nanopb@2.30909.0',
+            ])
+
     def test_android_and_ios_sbom_wrappers(self):
         with tempfile.TemporaryDirectory() as tmp:
             res_a = android_sbom(
