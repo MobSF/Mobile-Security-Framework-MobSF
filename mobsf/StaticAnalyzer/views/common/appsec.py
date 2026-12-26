@@ -192,7 +192,7 @@ def common_fields(findings, data):
             })
     # Possible Hardcoded Secrets
     secrets = data['secrets']
-    if len(secrets) > 1:
+    if secrets:
         sec = '\n'.join(secrets)
         sev = 'hotspot' if settings.EFR_01 else 'warning'
         findings[sev].append({
