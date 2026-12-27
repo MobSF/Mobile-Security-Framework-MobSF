@@ -55,6 +55,26 @@ def read_netsec_config(checksum, app_dir, config, src_type):
     return None
 
 
+def child_elements(node, name):
+    """Get the direct child elements with the given tag name."""
+    return [
+        child for child in node.childNodes
+        if child.nodeType == child.ELEMENT_NODE and child.tagName == name]
+
+
+def domains_in_scope(cfg, is_set):
+    """Get the domains that a setting of a domain-config applies to.
+
+    A nested domain-config inherits the settings that it does not set.
+    """
+    domains = [
+        dom.firstChild.nodeValue for dom in child_elements(cfg, 'domain')]
+    for nested in child_elements(cfg, 'domain-config'):
+        if not is_set(nested):
+            domains.extend(domains_in_scope(nested, is_set))
+    return domains
+
+
 def analysis(checksum, app_dir, config, is_debuggable, src_type):
     """Perform Network Security Analysis."""
     try:
@@ -109,7 +129,7 @@ def analysis(checksum, app_dir, config, is_debuggable, src_type):
                         finds.append({
                             'scope': ['*'],
                             'description': (
-                                'Base config is configured to trust'
+                                'Base config is configured to trust '
                                 f'bundled certs {loc}.'),
                             'severity': INFO,
                         })
@@ -145,10 +165,8 @@ def analysis(checksum, app_dir, config, is_debuggable, src_type):
         dom_cfg = parsed.getElementsByTagName('domain-config')
         # Any number of <domain-config>
         for cfg in dom_cfg:
-            domain_list = []
-            domains = cfg.getElementsByTagName('domain')
-            for dom in domains:
-                domain_list.append(dom.firstChild.nodeValue)
+            domain_list = domains_in_scope(
+                cfg, lambda c: c.hasAttribute('cleartextTrafficPermitted'))
             if cfg.getAttribute('cleartextTrafficPermitted') == 'true':
                 finds.append({
                     'scope': domain_list,
@@ -169,8 +187,10 @@ def analysis(checksum, app_dir, config, is_debuggable, src_type):
                     'severity': SECURE,
                 })
                 summary[SECURE] += 1
-            dtrust = cfg.getElementsByTagName('trust-anchors')
+            dtrust = child_elements(cfg, 'trust-anchors')
             if dtrust:
+                domain_list = domains_in_scope(
+                    cfg, lambda c: child_elements(c, 'trust-anchors'))
                 certs = dtrust[0].getElementsByTagName('certificates')
                 for cert in certs:
                     loc = cert.getAttribute('src')
@@ -211,8 +231,10 @@ def analysis(checksum, app_dir, config, is_debuggable, src_type):
                             'severity': HIGH,
                         })
                         summary[HIGH] += 1
-            pinsets = cfg.getElementsByTagName('pin-set')
+            pinsets = child_elements(cfg, 'pin-set')
             if pinsets:
+                domain_list = domains_in_scope(
+                    cfg, lambda c: child_elements(c, 'pin-set'))
                 exp = pinsets[0].getAttribute('expiration')
                 pins = pinsets[0].getElementsByTagName('pin')
                 all_pins = []
