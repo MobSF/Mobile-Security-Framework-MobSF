@@ -593,6 +593,117 @@ class ApktoolExpansionLimitTests(SimpleTestCase):
 
 @override_settings(
     ZIP_MAX_UNCOMPRESSED_FILE_SIZE=100,
+    ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE=250)
+class DecompilerOutputLimitTests(SimpleTestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.tools = self.root / 'tools'
+        self.tools.mkdir()
+        self.app_dir = self.root / 'scan'
+        self.app_dir.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run_jadx(self, write_output):
+        jadx = self.root / 'jadx'
+        jadx.write_text('#!/bin/sh\n')
+        jadx.chmod(0o755)
+
+        def fake_run(args, **kwargs):
+            out = Path(args[args.index('-ds') + 1])
+            write_output(out)
+            return mock.Mock(returncode=0)
+
+        with override_settings(JADX_BINARY=str(jadx)), \
+                mock.patch.object(converter, 'append_scan_status'), \
+                mock.patch.object(converter.subprocess, 'run',
+                                  side_effect=fake_run):
+            converter.apk_2_java(
+                'a' * 32,
+                str(self.root / 'app.apk'),
+                str(self.app_dir),
+                str(self.tools))
+
+    @staticmethod
+    def _write_oversized(out):
+        out.mkdir(parents=True)
+        (out / 'Big.java').write_bytes(b'\0' * 300)
+
+    @staticmethod
+    def _write_oversized_single(out):
+        # Single file > 100 B (per-file limit) while total < 250 B
+        out.mkdir(parents=True)
+        (out / 'Big.java').write_bytes(b'\0' * 150)
+
+    @staticmethod
+    def _write_normal(out):
+        out.mkdir(parents=True)
+        (out / 'Normal.java').write_bytes(b'class Normal {}')
+
+    def test_oversized_jadx_output_removed(self):
+        self._run_jadx(self._write_oversized)
+        self.assertFalse((self.app_dir / 'java_source').exists())
+
+    def test_oversized_single_jadx_file_removed(self):
+        self._run_jadx(self._write_oversized_single)
+        self.assertFalse((self.app_dir / 'java_source').exists())
+
+    def test_normal_jadx_output_kept(self):
+        self._run_jadx(self._write_normal)
+        self.assertTrue(
+            (self.app_dir / 'java_source' / 'Normal.java').is_file())
+
+    def _run_smali(self, write_output):
+        class ImmediateThread:
+            def __init__(self, target=None, args=(), kwargs=None, **extra):
+                self.target = target
+                self.args = args
+
+            def start(self):
+                self.target(*self.args)
+
+        def fake_call(args):
+            out = Path(args[args.index('-o') + 1])
+            write_output(out)
+
+        with override_settings(
+                DEX2SMALI_ENABLED=True,
+                BACKSMALI_BINARY=''), \
+                mock.patch.object(converter, 'append_scan_status'), \
+                mock.patch.object(converter, 'java_command',
+                                  return_value=['java']), \
+                mock.patch.object(
+                    converter,
+                    'get_dex_files',
+                    return_value=[str(self.root / 'classes.dex')]), \
+                mock.patch.object(converter.subprocess, 'call',
+                                  side_effect=fake_call), \
+                mock.patch.object(
+                    converter.threading, 'Thread', ImmediateThread):
+            converter.dex_2_smali(
+                'a' * 32,
+                str(self.app_dir) + '/',
+                str(self.tools))
+
+    def test_oversized_baksmali_output_removed(self):
+        self._run_smali(self._write_oversized)
+        self.assertFalse((self.app_dir / 'smali_source').exists())
+
+    def test_oversized_single_baksmali_file_removed(self):
+        self._run_smali(self._write_oversized_single)
+        self.assertFalse((self.app_dir / 'smali_source').exists())
+
+    def test_normal_baksmali_output_kept(self):
+        self._run_smali(self._write_normal)
+        self.assertTrue(
+            (self.app_dir / 'smali_source' / 'Normal.java').is_file())
+
+
+@override_settings(
+    ZIP_MAX_UNCOMPRESSED_FILE_SIZE=100,
     ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE=500)
 class UnzipDuplicateEntryTests(SimpleTestCase):
 
