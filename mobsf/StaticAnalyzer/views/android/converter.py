@@ -32,6 +32,24 @@ from mobsf.MobSF.utils import (
 logger = logging.getLogger(__name__)
 
 
+def _remove_oversized_output(output_dir: Path | None, name: str) -> None:
+    """Remove a decompiler output directory that exceeds size limits."""
+    if (output_dir is not None and output_dir.is_dir()
+            and directory_exceeds_limits(
+                output_dir,
+                settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE,
+                settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE)):
+        logger.warning(
+            '%s output exceeds extraction size limits, removing it', name)
+        shutil.rmtree(output_dir, ignore_errors=True)
+
+
+def _run_baksmali(smali_command: list[str], output_dir: str) -> None:
+    """Run baksmali, then enforce the decompiled output size limits."""
+    subprocess.call(smali_command)
+    _remove_oversized_output(Path(output_dir), 'baksmali')
+
+
 def get_dex_files(app_dir):
     """Get all Dex Files for analysis."""
     glob_pattern = app_dir + '*.dex'
@@ -66,7 +84,8 @@ def dex_2_smali(checksum, app_dir, tools_dir):
                     '-o',
                     output,
                 ]
-                trd = threading.Thread(target=subprocess.call, args=(smali,))
+                trd = threading.Thread(
+                    target=_run_baksmali, args=(smali, output))
                 trd.daemon = True
                 trd.start()
             except Exception:
@@ -80,6 +99,7 @@ def dex_2_smali(checksum, app_dir, tools_dir):
 
 def apk_2_java(checksum, app_path, app_dir, dwd_tools_dir):
     """Run JADX to decompile APK or all DEX files to Java source code."""
+    output_dir: Path | None = None
     try:
         jadx_base_path = (
             Path(dwd_tools_dir) / 'jadx' / f'jadx-{JADX_VERSION}' / 'bin'
@@ -171,6 +191,8 @@ def apk_2_java(checksum, app_path, app_dir, dwd_tools_dir):
         msg = 'Decompiling with JADX failed'
         logger.exception(msg)
         append_scan_status(checksum, msg, repr(exp))
+    finally:
+        _remove_oversized_output(output_dir, 'JADX')
 
 
 def run_apktool(app_path, app_dir, tools_dir):
@@ -215,11 +237,4 @@ def run_apktool(app_path, app_dir, tools_dir):
     except Exception:
         logger.warning('apktool failed to extract AndroidManifest.xml')
     finally:
-        if (output_dir is not None and output_dir.is_dir()
-                and directory_exceeds_limits(
-                    output_dir,
-                    settings.ZIP_MAX_UNCOMPRESSED_FILE_SIZE,
-                    settings.ZIP_MAX_UNCOMPRESSED_TOTAL_SIZE)):
-            logger.warning(
-                'apktool output exceeds extraction size limits, removing it')
-            shutil.rmtree(output_dir, ignore_errors=True)
+        _remove_oversized_output(output_dir, 'apktool')
