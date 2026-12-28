@@ -17,11 +17,20 @@ COCOA_KEYS = {
     'NSAppleMusicUsageDescription': (
         'Access Apple Media Library.',
         'dangerous'),
+    'NSBluetoothAlwaysUsageDescription': (
+        'Access Bluetooth Interface (iOS 13+).',
+        'dangerous'),
     'NSBluetoothPeripheralUsageDescription': (
         'Access Bluetooth Interface.',
         'dangerous'),
+    'NSCalendarsFullAccessUsageDescription': (
+        'Read and write calendar data.',
+        'dangerous'),
     'NSCalendarsUsageDescription': (
         'Access Calendars.',
+        'dangerous'),
+    'NSCalendarsWriteOnlyAccessUsageDescription': (
+        'Create calendar events.',
         'dangerous'),
     'NSCameraUsageDescription': (
         'Access the Camera.',
@@ -32,6 +41,15 @@ COCOA_KEYS = {
     'NSFaceIDUsageDescription': (
         'Access the ability to authenticate with Face ID.',
         'normal'),
+    'NSFallDetectionUsageDescription': (
+        'Access fall detection event data.',
+        'dangerous'),
+    'NSFocusStatusUsageDescription': (
+        'Access the user\'s Focus status.',
+        'normal'),
+    'NSGKFriendListUsageDescription': (
+        'Access the user\'s Game Center friends list.',
+        'dangerous'),
     'NSHealthClinicalHealthRecordsShareUsageDescription': (
         'Access user\'s clinical health records.',
         'dangerous'),
@@ -43,6 +61,12 @@ COCOA_KEYS = {
         'dangerous'),
     'NSHomeKitUsageDescription': (
         'Access HomeKit configuration data.',
+        'dangerous'),
+    'NSIdentityUsageDescription': (
+        'Request identity information from the user\'s Wallet.',
+        'dangerous'),
+    'NSLocationAlwaysAndWhenInUseUsageDescription': (
+        'Access location information at all times (iOS 11+).',
         'dangerous'),
     'NSLocationAlwaysUsageDescription': (
         'Access location information at all times.',
@@ -59,11 +83,23 @@ COCOA_KEYS = {
     'NSMotionUsageDescription': (
         'Access the device\'s accelerometer.',
         'dangerous'),
+    'NSNearbyInteractionUsageDescription': (
+        'Interact with nearby devices and read their relative position.',
+        'dangerous'),
+    'NSPhotoLibraryAddUsageDescription': (
+        'Add items to the user\'s photo library.',
+        'dangerous'),
     'NSPhotoLibraryUsageDescription': (
         'Access the user\'s photo library.',
         'dangerous'),
     'NSRemindersUsageDescription': (
         'Access the user\'s reminders.',
+        'dangerous'),
+    'NSRemindersFullAccessUsageDescription': (
+        'Read and write the user\'s reminders.',
+        'dangerous'),
+    'NSSensorKitUsageDescription': (
+        'Access SensorKit data for a research study.',
         'dangerous'),
     'NSSiriUsageDescription': (
         'Allow app to send user data to Siri',
@@ -71,6 +107,9 @@ COCOA_KEYS = {
     'NSSpeechRecognitionUsageDescription': (
         'Allow app to send user data to Apple\'s speech recognition servers.',
         'normal'),
+    'NSUserTrackingUsageDescription': (
+        'Track the user or the device across apps and websites.',
+        'dangerous'),
     'NSVideoSubscriberAccountUsageDescription': (
         'Access the user\'s TV provider account.',
         'normal'),
