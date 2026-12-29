@@ -163,7 +163,7 @@ def apk_analysis_task(checksum, app_dic, rescan, queue=False):
             app_dic['app_dir'])
         # Extract APK data with Androguard
         androguard_parse(app_dic)
-        # Populates androguard_apk, androguard_manifest_xml, androguard_string_resources
+        # Populates androguard_apk, androguard_manifest_xml, androguard_apk_resources
         # Extract APK data with AAPT/AAPT2
         aapt_parse(app_dic)  # Populates apk_features, files, apk_strings
         get_hardcoded_cert_keystore(app_dic)  # Populates file_analysis
