@@ -74,6 +74,39 @@ ANDROID_API_LEVEL_MAP = {
 }
 
 
+# Base protection levels, by their value in a binary manifest
+PROTECTION_LEVELS = (
+    'normal', 'dangerous', 'signature', 'signatureOrSystem', 'internal')
+PROTECTION_BASE_MASK = 0xf
+PROTECTION_FLAG_PRIVILEGED = 0x10
+
+
+def get_protection_level(value):
+    """Get the base protection level of a permission, without its flags.
+
+    The value is text from apktool or source code (signature|privileged), or
+    a number from androguard (0x00000012).
+    """
+    try:
+        number = int(value, 0)
+    except ValueError:
+        parts = [part.strip() for part in value.split('|')]
+        # apktool leaves out normal if there are flags (instant)
+        level = next(
+            (part for part in parts if part in PROTECTION_LEVELS), 'normal')
+        privileged = 'privileged' in parts or 'system' in parts
+    else:
+        base = number & PROTECTION_BASE_MASK
+        if base >= len(PROTECTION_LEVELS):
+            return value
+        level = PROTECTION_LEVELS[base]
+        privileged = bool(number & PROTECTION_FLAG_PRIVILEGED)
+    if level == 'signature' and privileged:
+        # signatureOrSystem is the old name of signature|privileged
+        return 'signatureOrSystem'
+    return level
+
+
 def escape_manifest_attribute(value):
     """Escape manifest attributes."""
     if not value:
@@ -354,17 +387,8 @@ def manifest_analysis(app_dic, man_data_dic):
         # PERMISSION
         for permission in permissions:
             if permission.getAttribute(f'{ns}:protectionLevel'):
-                protectionlevel = permission.getAttribute(
-                    f'{ns}:protectionLevel')
-                if protectionlevel == '0x00000000':
-                    protectionlevel = 'normal'
-                elif protectionlevel == '0x00000001':
-                    protectionlevel = 'dangerous'
-                elif protectionlevel == '0x00000002':
-                    protectionlevel = 'signature'
-                elif protectionlevel == '0x00000003':
-                    protectionlevel = 'signatureOrSystem'
-
+                protectionlevel = get_protection_level(
+                    permission.getAttribute(f'{ns}:protectionLevel'))
                 permission_dict[permission.getAttribute(
                     f'{ns}:name')] = protectionlevel
             elif permission.getAttribute(f'{ns}:name'):
