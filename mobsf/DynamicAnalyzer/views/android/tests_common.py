@@ -155,6 +155,7 @@ def start_deeplink(request, api=False):
 def activity_tester(request, api=False):
     """Exported & non exported activity Tester."""
     data = {}
+    iden = ''
     try:
         env = Environment(get_device(request))
         test = request.POST['test']
@@ -176,7 +177,6 @@ def activity_tester(request, api=False):
         if (not isinstance(package, str)
                 or not strict_package_check(package)):
             return invalid_params(api)
-        iden = ''
         if test == 'exported':
             iden = 'Exported '
             logger.info('Exported activity tester')
