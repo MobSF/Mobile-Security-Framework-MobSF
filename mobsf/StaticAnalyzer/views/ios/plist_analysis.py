@@ -18,6 +18,7 @@ from mobsf.MobSF.security import (
     is_path_traversal,
     is_pipe_or_link,
     is_safe_path,
+    sanitize_for_logging,
 )
 from mobsf.MobSF.utils import (
     append_scan_status,
@@ -244,8 +245,14 @@ def plist_analysis(checksum, src, scan_type, app_root=None):
             if not _safe_regular_file(plist_root, plist_file_):
                 continue
             plist_obj_ = {}
-            with open(plist_file_, 'rb') as fp:
-                plist_obj_ = load(fp)
+            try:
+                with open(plist_file_, 'rb') as fp:
+                    plist_obj_ = load(fp)
+            except Exception:
+                # Source ZIPs can have OpenStep, empty or broken plist files
+                logger.warning('Failed to parse plist, skipping: %s',
+                               sanitize_for_logging(Path(plist_file_).name))
+                continue
             # Check for app-permissions
             plist_info['permissions'].update(check_permissions(plist_obj_))
             # Check for ats misconfigurations
