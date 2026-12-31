@@ -9,7 +9,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from mobsf.DynamicAnalyzer.tools import webproxy
-from mobsf.DynamicAnalyzer.views.android import operations
+from mobsf.DynamicAnalyzer.views.android import (
+    operations,
+    tests_common,
+)
 from mobsf.DynamicAnalyzer.views.android.dynamic_analyzer import (
     httptools_start,
 )
@@ -216,6 +219,26 @@ class ExecuteAdbCommandRestrictionTests(SimpleTestCase):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)
 
+
+class ActivityTesterErrorTests(SimpleTestCase):
+    """Device errors must return a failed payload, not an UnboundLocalError."""
+
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def test_device_error_returns_failed_payload(self):
+        req = self.factory.post(
+            '/activity_tester/',
+            {'hash': 'a' * 32, 'test': 'exported'})
+        req._mobsf_api_authenticated = True
+        with mock.patch.object(
+                tests_common,
+                'get_device',
+                side_effect=ValueError('No Android device selected')):
+            data = tests_common.activity_tester(req, api=True)
+        self.assertEqual(
+            data,
+            {'status': 'failed', 'message': 'No Android device selected'})
 
 class AndroidDeviceFileTransferTests(SimpleTestCase):
     """Test host-safe Android device upload and download endpoints."""
