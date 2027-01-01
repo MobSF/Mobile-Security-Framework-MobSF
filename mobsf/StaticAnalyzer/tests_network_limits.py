@@ -118,6 +118,109 @@ class AssetlinksLimitTests(SimpleTestCase):
         self.assertIsNone(findings[0]['status_code'])
 
 
+class AssetlinksUrlTests(SimpleTestCase):
+    """App Link hosts are read the way Android reads an intent filter."""
+
+    def manifest(self, *filters, category='BROWSABLE'):
+        body = ''.join(
+            '<intent-filter><category android:name="android.intent.category.'
+            f'{category}"/>{data}</intent-filter>' for data in filters)
+        return minidom.parseString(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/'
+            'android"><application><activity android:name="com.x.A">'
+            f'{body}</activity></application></manifest>')
+
+    def hosts(self, *filters, **kwargs):
+        node = self.manifest(
+            *filters, **kwargs).getElementsByTagName('activity')[0]
+        well_known = get_browsable_activities(node, 'android')['well_known']
+        for w_url, host in well_known.items():
+            self.assertEqual(w_url, f'{host}/.well-known/assetlinks.json')
+        return list(well_known.values())
+
+    def test_scheme_and_host_in_separate_tags(self):
+        self.assertEqual(
+            self.hosts('<data android:scheme="https"/>'
+                       '<data android:host="a.example.com"/>'
+                       '<data android:host="*.b.example.com"/>'
+                       '<data android:pathPrefix="/x"/>'),
+            ['https://a.example.com', 'https://b.example.com'])
+
+    def test_host_before_scheme(self):
+        self.assertEqual(
+            self.hosts('<data android:host="a.example.com"/>'
+                       '<data android:scheme="http"/>'),
+            ['http://a.example.com'])
+
+    def test_scheme_applies_to_every_host(self):
+        self.assertEqual(
+            self.hosts('<data android:scheme="https"'
+                       ' android:host="a.example.com"/>'
+                       '<data android:host="b.example.com"/>'),
+            ['https://a.example.com', 'https://b.example.com'])
+
+    def test_http_and_https_need_one_check(self):
+        for data in (
+                '<data android:scheme="http"/><data android:scheme="https"/>'
+                '<data android:host="a.example.com"/>',
+                '<data android:scheme="http" android:host="a.example.com"/>'
+                '<data android:scheme="https" android:host="a.example.com"/>'):
+            with self.subTest(data=data):
+                self.assertEqual(self.hosts(data), ['https://a.example.com'])
+
+    def test_intent_filters_are_not_merged(self):
+        self.assertEqual(
+            self.hosts('<data android:scheme="https"/>'
+                       '<data android:host="a.example.com"/>',
+                       '<data android:scheme="myapp"/>'
+                       '<data android:host="b.example.com"/>'),
+            ['https://a.example.com'])
+
+    def test_filters_without_app_links(self):
+        https = '<data android:scheme="https"/>'
+        self.assertEqual(self.hosts(https), [])
+        self.assertEqual(self.hosts(f'{https}<data android:host="*"/>'), [])
+        self.assertEqual(
+            self.hosts('<data android:host="a.example.com"/>'), [])
+        self.assertEqual(
+            self.hosts(f'{https}<data android:host="a.example.com"/>',
+                       category='DEFAULT'), [])
+
+    def test_port_belongs_to_the_host_in_the_same_tag(self):
+        with self.assertLogs(manifest_analysis.logger, 'WARNING') as logs:
+            hosts = self.hosts(
+                '<data android:scheme="http"/><data android:scheme="https"/>'
+                '<data android:host="a.example.com" android:port="8443"/>'
+                '<data android:host="b.example.com" android:port="80"/>'
+                '<data android:host="c.example.com" android:port="443"/>'
+                '<data android:host="d.example.com"/>'
+                '<data android:port="9000"/>')
+        self.assertEqual(
+            hosts, ['https://b.example.com', 'https://c.example.com',
+                    'https://d.example.com'])
+        self.assertEqual(len(logs.output), 1)
+
+    def test_missing_file_is_reported(self):
+        manifest = self.manifest(
+            '<data android:scheme="https"/>'
+            '<data android:host="a.example.com"/>')
+        with mock.patch.object(manifest_analysis, 'append_scan_status'), \
+                mock.patch.object(
+                    manifest_analysis, '_check_url',
+                    side_effect=ok_result) as check:
+            result = manifest_analysis.manifest_analysis(
+                {'md5': '', 'manifest_parsed_xml': manifest,
+                 'manifest_namespace': 'android', 'zipped': 'apk',
+                 'app_dir': ''},
+                {'min_sdk': '29', 'target_sdk': '34', 'mainactivity': '',
+                 'categories': [], 'perm': {}})
+        self.assertEqual(check.call_count, 1)
+        self.assertEqual(
+            [finding['component'] for finding in result['manifest_anal']
+             if finding['rule'] == 'well_known_assetlinks'],
+            [('com.x.A', 'https://a.example.com')])
+
+
 class AssetlinksResultTests(SimpleTestCase):
 
     def check(self, *responses, w_url=None):

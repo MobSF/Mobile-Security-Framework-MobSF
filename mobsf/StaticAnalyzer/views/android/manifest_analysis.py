@@ -250,6 +250,50 @@ def _check_url(host, w_url, deadline=None):
         return _failed_check(host, w_url)
 
 
+def get_well_known_urls(node, ns):
+    """Get the assetlinks.json URL of every App Link host of an activity.
+
+    Android merges the data tags of an intent filter, so the scheme and the
+    host of an App Link can be in different tags. Intent filters are never
+    merged with each other.
+    """
+    well_known = {}
+    for intent_filter in node.getElementsByTagName('intent-filter'):
+        categories = [
+            cat.getAttribute(f'{ns}:name')
+            for cat in intent_filter.getElementsByTagName('category')]
+        if 'android.intent.category.BROWSABLE' not in categories:
+            continue
+        data_tag = intent_filter.getElementsByTagName('data')
+        schemes = [data.getAttribute(f'{ns}:scheme') for data in data_tag]
+        # The file is always requested over HTTPS, so a host that is declared
+        # for both schemes needs only one check.
+        if 'https' in schemes:
+            scheme = 'https'
+        elif 'http' in schemes:
+            scheme = 'http'
+        else:
+            continue
+        for data in data_tag:
+            host = data.getAttribute(f'{ns}:host')
+            if not host or host == '*':
+                continue
+            host = host.replace('*.', '').replace('#', '')
+            # A port belongs to the host in the same tag.
+            port = data.getAttribute(f'{ns}:port')
+            if port and is_number(port) and int(port) not in (80, 443):
+                logger.warning(
+                    'Non-standard port rejected in assetlinks '
+                    'check (port %s bypasses valid_host): %s',
+                    port, host)
+                continue
+            # valid_host() resolves DNS, so it runs in the
+            # assetlinks workers, within the manifest budget.
+            shost = f'{scheme}://{host}'
+            well_known[f'{shost}{WELL_KNOWN_PATH}'] = shost
+    return well_known
+
+
 def get_browsable_activities(node, ns):
     """Get Browsable Activities."""
     try:
@@ -261,7 +305,6 @@ def get_browsable_activities(node, ns):
         paths = []
         path_prefixs = []
         path_patterns = []
-        well_known = {}
         catg = node.getElementsByTagName('category')
         for cat in catg:
             if cat.getAttribute(f'{ns}:name') == 'android.intent.category.BROWSABLE':
@@ -288,26 +331,6 @@ def get_browsable_activities(node, ns):
                     path_pattern = data.getAttribute(f'{ns}:pathPattern')
                     if path_pattern and path_pattern not in path_patterns:
                         path_patterns.append(path_pattern)
-                    # Collect possible well-known paths
-                    if (scheme
-                        and scheme in ('http', 'https')
-                        and host
-                            and host != '*'):
-                        host = host.replace('*.', '').replace('#', '')
-                        # valid_host() resolves DNS, so it runs in the
-                        # assetlinks workers, within the manifest budget.
-                        shost = f'{scheme}://{host}'
-                        if port and is_number(port):
-                            if int(port) not in (80, 443):
-                                logger.warning(
-                                    'Non-standard port rejected in assetlinks '
-                                    'check (port %s bypasses valid_host): %s',
-                                    port, host)
-                                continue
-                            c_url = f'{shost}:{port}{WELL_KNOWN_PATH}'
-                        else:
-                            c_url = f'{shost}{WELL_KNOWN_PATH}'
-                        well_known[c_url] = shost
         schemes = [scheme + '://' for scheme in schemes]
         browse_dic['schemes'] = schemes
         browse_dic['mime_types'] = mime_types
@@ -317,7 +340,7 @@ def get_browsable_activities(node, ns):
         browse_dic['path_prefixs'] = path_prefixs
         browse_dic['path_patterns'] = path_patterns
         browse_dic['browsable'] = bool(browse_dic['schemes'])
-        browse_dic['well_known'] = well_known
+        browse_dic['well_known'] = get_well_known_urls(node, ns)
         return browse_dic
     except Exception:
         logger.exception('Getting Browsable Activities')
